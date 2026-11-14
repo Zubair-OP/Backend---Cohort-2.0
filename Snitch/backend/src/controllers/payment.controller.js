@@ -16,6 +16,26 @@ const CANCELABLE_PAYMENT_INTENT_STATUSES = new Set([
   'expired',
 ]);
 
+function sameCartItem(item, orderItem) {
+  const itemProductId = item.product?._id?.toString() || item.product?.toString();
+  const orderProductId = orderItem.productId?.toString();
+  const itemVariantId = item.variant?.toString() || null;
+  const orderVariantId = orderItem.variantId?.toString() || null;
+
+  return itemProductId === orderProductId && itemVariantId === orderVariantId;
+}
+
+function removePaidItemsFromCart(cart, orderItems) {
+  for (const orderItem of orderItems) {
+    const cartItem = cart.items.find((item) => sameCartItem(item, orderItem));
+    if (!cartItem) continue;
+
+    cartItem.quantity -= orderItem.quantity;
+  }
+
+  cart.items = cart.items.filter((item) => item.quantity > 0);
+}
+
 // POST /api/payments/create-intent
 export const createPayment = async (req, res) => {
   try {
@@ -24,15 +44,6 @@ export const createPayment = async (req, res) => {
     const cart = await Cart.findOne({ user: userId }).populate('items.product');
     if (!cart || cart.items.length === 0) {
       return res.status(400).json({ message: 'Cart is empty' });
-    }
-
-    const totalAmount = cart.items.reduce((sum, item) => {
-      const unitPrice = item.price?.amount ?? item.product?.price?.amount ?? 0;
-      return sum + unitPrice * item.quantity;
-    }, 0);
-
-    if (totalAmount <= 0) {
-      return res.status(400).json({ message: 'Invalid cart total' });
     }
 
     const existingPending = await PaymentModel.findOne({ userId, status: 'pending' });
@@ -45,17 +56,17 @@ export const createPayment = async (req, res) => {
         if (existingIntent.status === 'succeeded') {
           existingPending.status = 'successful';
           await existingPending.save();
-          return res.status(409).json({
-            message: 'A payment for this cart has already succeeded',
-            paymentId: existingPending._id,
-          });
+          removePaidItemsFromCart(cart, existingPending.orderItems);
+          await cart.save();
         }
 
         if (CANCELABLE_PAYMENT_INTENT_STATUSES.has(existingIntent.status)) {
           await cancelPaymentIntent(existingPending.stripePaymentIntentId);
         }
 
-        if (existingIntent.status === 'canceled') {
+        if (existingIntent.status === 'succeeded') {
+          // The paid items were removed above; remaining items belong to a new checkout.
+        } else if (existingIntent.status === 'canceled') {
           existingPending.status = 'cancelled';
         } else if (existingIntent.status === 'requires_payment_method') {
           existingPending.status = 'failed';
@@ -67,6 +78,19 @@ export const createPayment = async (req, res) => {
       }
 
       await existingPending.save();
+    }
+
+    if (cart.items.length === 0) {
+      return res.status(400).json({ message: 'Cart is empty' });
+    }
+
+    const totalAmount = cart.items.reduce((sum, item) => {
+      const unitPrice = item.price?.amount ?? item.product?.price?.amount ?? 0;
+      return sum + unitPrice * item.quantity;
+    }, 0);
+
+    if (totalAmount <= 0) {
+      return res.status(400).json({ message: 'Invalid cart total' });
     }
 
     const paymentIntent = await createPaymentIntent({
