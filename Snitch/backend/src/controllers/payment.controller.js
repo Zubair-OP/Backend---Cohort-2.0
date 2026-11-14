@@ -4,7 +4,17 @@ import {
   cancelPaymentIntent,
   createPaymentIntent,
   constructWebhookEvent,
+  retrievePaymentIntent,
 } from '../services/payment.services.js';
+
+const CANCELABLE_PAYMENT_INTENT_STATUSES = new Set([
+  'requires_payment_method',
+  'requires_capture',
+  'requires_confirmation',
+  'requires_action',
+  'processing',
+  'expired',
+]);
 
 // POST /api/payments/create-intent
 export const createPayment = async (req, res) => {
@@ -27,15 +37,35 @@ export const createPayment = async (req, res) => {
 
     const existingPending = await PaymentModel.findOne({ userId, status: 'pending' });
     if (existingPending) {
-      try {
-        if (existingPending.stripePaymentIntentId) {
+      if (existingPending.stripePaymentIntentId) {
+        const existingIntent = await retrievePaymentIntent(
+          existingPending.stripePaymentIntentId,
+        );
+
+        if (existingIntent.status === 'succeeded') {
+          existingPending.status = 'successful';
+          await existingPending.save();
+          return res.status(409).json({
+            message: 'A payment for this cart has already succeeded',
+            paymentId: existingPending._id,
+          });
+        }
+
+        if (CANCELABLE_PAYMENT_INTENT_STATUSES.has(existingIntent.status)) {
           await cancelPaymentIntent(existingPending.stripePaymentIntentId);
         }
-      } catch (cancelError) {
-        console.warn('[createPayment] Could not cancel old payment intent:', cancelError.message);
+
+        if (existingIntent.status === 'canceled') {
+          existingPending.status = 'cancelled';
+        } else if (existingIntent.status === 'requires_payment_method') {
+          existingPending.status = 'failed';
+        } else {
+          existingPending.status = 'cancelled';
+        }
+      } else {
+        existingPending.status = 'cancelled';
       }
 
-      existingPending.status = 'cancelled';
       await existingPending.save();
     }
 

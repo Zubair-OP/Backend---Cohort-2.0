@@ -27,8 +27,20 @@ const staticDir = fs.existsSync(path.resolve(__dirname, '../public'))
     ? path.resolve(__dirname, '../public')
     : path.resolve(__dirname, '../dist');
 
+const allowedOrigins = new Set([
+    config.FRONTEND_URL,
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+]);
+
 app.use(cors({
-    origin: config.FRONTEND_URL,
+    origin: (origin, callback) => {
+        if (!origin || allowedOrigins.has(origin)) {
+            return callback(null, true);
+        }
+
+        return callback(new Error('Origin is not allowed by CORS'));
+    },
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
     credentials: true,
     allowedHeaders: ["Content-Type", "Authorization"],

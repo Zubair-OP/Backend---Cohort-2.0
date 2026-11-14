@@ -7,7 +7,6 @@ export const createPaymentIntent = async ({ amount, currency = 'usd', metadata =
   return stripe.paymentIntents.create({
     amount,
     currency,
-    payment_method_types: ['card'],
     metadata,
   });
 };

@@ -11,7 +11,7 @@ async function verifyToken(req, res) {
     return null;
   }
 
-  const isBlacklisted = await redis.get(`bl:${token}`);
+  const isBlacklisted = redis ? await redis.get(`bl:${token}`) : null;
   if (isBlacklisted) {
     res.status(401).json({ message: "Unauthorized - Token is blacklisted" });
     return null;

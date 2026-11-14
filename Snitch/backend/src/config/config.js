@@ -43,16 +43,19 @@ if (!process.env.IMG_KIT_URL_ENDPOINT) {
   throw new Error("IMG_KIT_URL_ENDPOINT is not defined in environment variables");
 }
 
-if (!process.env.REDIS_HOST) {
-  throw new Error("REDIS_HOST is not defined in environment variables");
+const redisEnabled = process.env.REDIS_ENABLED === "true";
+const redisTlsEnabled = process.env.REDIS_TLS === "true";
+
+if (redisEnabled && !process.env.REDIS_HOST) {
+  throw new Error("REDIS_HOST is required when REDIS_ENABLED=true");
 }
 
-if (!process.env.REDIS_PORT) {
-  throw new Error("REDIS_PORT is not defined in environment variables");
+if (redisEnabled && !process.env.REDIS_PORT) {
+  throw new Error("REDIS_PORT is required when REDIS_ENABLED=true");
 }
 
-if (!process.env.REDIS_PASSWORD) {
-  throw new Error("REDIS_PASSWORD is not defined in environment variables");
+if (redisEnabled && !process.env.REDIS_PASSWORD) {
+  throw new Error("REDIS_PASSWORD is required when REDIS_ENABLED=true");
 }
 
 if (!process.env.STRIPE_SECRET_KEY) {
@@ -78,6 +81,9 @@ export const config = {
   IMG_KIT_PRIVATE_KEY: process.env.IMG_KIT_PRIVATE_KEY,
   IMG_KIT_PUBLIC_KEY: process.env.IMG_KIT_PUBLIC_KEY,
   IMG_KIT_URL_ENDPOINT: process.env.IMG_KIT_URL_ENDPOINT,
+  REDIS_ENABLED: redisEnabled,
+  REDIS_USERNAME: process.env.REDIS_USERNAME || "default",
+  REDIS_TLS: redisTlsEnabled,
   REDIS_HOST: process.env.REDIS_HOST,
   REDIS_PORT: process.env.REDIS_PORT,
   REDIS_PASSWORD: process.env.REDIS_PASSWORD,

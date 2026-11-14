@@ -15,9 +15,16 @@ import { usePayment } from '../hook/usePayment';
 
 let stripePromise = null;
 const getStripePromise = () => {
-    if (!stripePromise && import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY) {
-        stripePromise = loadStripe(import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY);
+    const publishableKey = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY?.trim();
+
+    if (!publishableKey) {
+        return null;
     }
+
+    if (!stripePromise) {
+        stripePromise = loadStripe(publishableKey);
+    }
+
     return stripePromise;
 };
 
@@ -144,6 +151,7 @@ const Checkout = () => {
     const loading = useSelector((state) => state.payment.loading);
     const error = useSelector((state) => state.payment.error);
     const cartTotal = useSelector((state) => state.cart.totalPrice);
+    const stripePromiseValue = getStripePromise();
 
     useEffect(() => {
         if (hasCreatedIntent.current) return;
@@ -206,11 +214,19 @@ const Checkout = () => {
                     </div>
                 ) : null}
 
-                {clientSecret && !loading ? (
+                {!stripePromiseValue && !loading ? (
+                    <div className="rounded-4xl border border-red-200 bg-white p-6 text-center">
+                        <p className="text-sm text-red-500">
+                            Stripe publishable key is missing. Add VITE_STRIPE_PUBLISHABLE_KEY to the Frontend .env file and restart Vite.
+                        </p>
+                    </div>
+                ) : null}
+
+                {clientSecret && stripePromiseValue && !loading ? (
                     <div className="double-bezel">
                         <div className="double-bezel-inner p-5">
                             <Elements
-                                stripe={getStripePromise()}
+                                stripe={stripePromiseValue}
                                 options={{
                                     clientSecret,
                                     appearance: {

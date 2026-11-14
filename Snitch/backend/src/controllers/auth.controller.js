@@ -119,7 +119,9 @@ export const logout = async (req, res) => {
     return res.status(400).json({ message: "No token provided" });
   }
 
-  await redis.set(`bl:${token}`, "1", "EX", 60 * 60 * 24 * 3);
+  if (redis) {
+    await redis.set(`bl:${token}`, "1", "EX", 60 * 60 * 24 * 3);
+  }
 
   res.clearCookie("token", authCookieOptions);
 
