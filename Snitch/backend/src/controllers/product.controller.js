@@ -1,5 +1,9 @@
 import ProductModel from "../models/product.model.js";
 import { uploadImage } from "../services/storage.services.js";
+import mongoose from "mongoose";
+
+const PRODUCT_CATEGORIES = ["shirts", "pants", "caps", "hoodies", "shoes", "Kameez Shalwar"];
+const MAX_SEARCH_LENGTH = 100;
 
 function escapeRegex(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -51,7 +55,10 @@ export const addProduct = async (req, res) => {
 export const getAllProducts = async (req, res) => {
   try {
     const seller = req.user;
-    const products = await ProductModel.find({ sellerId: seller._id }).lean();
+    const products = await ProductModel.find({ sellerId: seller._id })
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
 
     res.status(200).json({
       message: "All products are fetched",
@@ -66,7 +73,10 @@ export const getAllProducts = async (req, res) => {
 
 export const getAllProductslist = async (req, res) => {
   try {
-    const products = await ProductModel.find().lean();
+    const products = await ProductModel.find()
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
 
     res.status(200).json({
       message: "All products are fetched",
@@ -81,11 +91,17 @@ export const getAllProductslist = async (req, res) => {
 
 export const filterProducts = async (req, res) => {
   try {
-    const { category = "all", search = "", sortBy = "latest" } = req.query;
-    const normalizedSearch = search.trim();
+    const category = typeof req.query.category === "string" ? req.query.category : "all";
+    const search = typeof req.query.search === "string" ? req.query.search : "";
+    const sortBy = typeof req.query.sortBy === "string" ? req.query.sortBy : "latest";
+    const normalizedSearch = search.trim().slice(0, MAX_SEARCH_LENGTH);
     const query = {};
 
-    if (category && category !== "all") {
+    if (category !== "all" && !PRODUCT_CATEGORIES.includes(category)) {
+      return res.status(400).json({ message: "Invalid product category" });
+    }
+
+    if (category !== "all") {
       query.category = category;
     }
 
@@ -128,6 +144,11 @@ export const filterProducts = async (req, res) => {
 export const getProductById = async (req, res) => {
   try {
     const { id } = req.params;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ message: "Invalid product id" });
+    }
+
     const product = await ProductModel.findById(id).lean();
 
     if (!product) {

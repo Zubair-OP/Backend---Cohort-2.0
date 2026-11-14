@@ -1,5 +1,11 @@
 import dotenv from 'dotenv';
-dotenv.config();
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const configDirectory = path.dirname(fileURLToPath(import.meta.url));
+dotenv.config({
+  path: path.resolve(configDirectory, '../../.env'),
+});
 
 if (!process.env.MONGO_URI) {
   throw new Error("MONGO_URI is not defined in environment variables");

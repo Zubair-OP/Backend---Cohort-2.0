@@ -20,7 +20,19 @@ export const productValidator = [
     .isLength({ min: 10 })
     .withMessage("Product description must be at least 10 characters long"),
   body("priceAmount").isNumeric().withMessage("Price amount must be a number"),
-  body("priceCurrency").notEmpty().withMessage("Price currency is required"),
+  body("priceAmount").custom((value) => {
+    if (!Number.isFinite(Number(value)) || Number(value) <= 0) {
+      throw new Error("Price amount must be greater than zero");
+    }
+    return true;
+  }),
+  body("priceCurrency")
+    .trim()
+    .isLength({ min: 3, max: 3 })
+    .withMessage("Price currency must be a 3-letter code"),
+  body("category")
+    .isIn(["shirts", "pants", "caps", "hoodies", "shoes", "Kameez Shalwar"])
+    .withMessage("Invalid product category"),
 
   validateRequest,
 ];
