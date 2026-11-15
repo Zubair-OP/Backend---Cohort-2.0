@@ -27,6 +27,7 @@ describe('Rate Limiting', () => {
     expect(rateLimitModule.chatLimiter).toBeDefined();
     expect(rateLimitModule.paymentLimiter).toBeDefined();
     expect(rateLimitModule.passwordResetLimiter).toBeDefined();
+    expect(rateLimitModule.integrationLimiter).toBeDefined();
   });
 });
 

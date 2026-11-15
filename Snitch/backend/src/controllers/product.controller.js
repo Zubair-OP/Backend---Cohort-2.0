@@ -73,7 +73,9 @@ export const getAllProducts = async (req, res) => {
 
 export const getAllProductslist = async (req, res) => {
   try {
-    const products = await ProductModel.find()
+    const products = await ProductModel.find({
+      $or: [{ status: "published" }, { status: { $exists: false } }],
+    })
       .sort({ createdAt: -1 })
       .limit(100)
       .lean();
@@ -95,7 +97,9 @@ export const filterProducts = async (req, res) => {
     const search = typeof req.query.search === "string" ? req.query.search : "";
     const sortBy = typeof req.query.sortBy === "string" ? req.query.sortBy : "latest";
     const normalizedSearch = search.trim().slice(0, MAX_SEARCH_LENGTH);
-    const query = {};
+    const query = {
+      $and: [{ $or: [{ status: "published" }, { status: { $exists: false } }] }],
+    };
 
     if (category !== "all" && !PRODUCT_CATEGORIES.includes(category)) {
       return res.status(400).json({ message: "Invalid product category" });
@@ -149,7 +153,10 @@ export const getProductById = async (req, res) => {
       return res.status(400).json({ message: "Invalid product id" });
     }
 
-    const product = await ProductModel.findById(id).lean();
+    const product = await ProductModel.findOne({
+      _id: id,
+      $or: [{ status: "published" }, { status: { $exists: false } }],
+    }).lean();
 
     if (!product) {
       return res.status(404).json({ message: "Product not found" });

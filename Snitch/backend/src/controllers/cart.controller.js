@@ -10,7 +10,8 @@ export const addToCart = async(req,res) => {
 
        const productExist = await productModel.findOne({
         _id: productId,
-        "variants._id": variantId
+        "variants._id": variantId,
+        $or: [{ status: "published" }, { status: { $exists: false } }],
        });
        if (!productExist) {
            return res.status(404).json({ message: "Product not found",success: false });
@@ -131,7 +132,10 @@ export const addToCartNoVariant = async (req, res) => {
         const { productId } = req.params;
         const { quantity = 1 } = req.body;
 
-        const product = await productModel.findById(productId);
+        const product = await productModel.findOne({
+            _id: productId,
+            $or: [{ status: "published" }, { status: { $exists: false } }],
+        });
         if (!product) {
             return res.status(404).json({ message: "Product not found", success: false });
         }

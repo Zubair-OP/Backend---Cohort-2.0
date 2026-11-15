@@ -17,6 +17,7 @@ import sitemapRoutes from './routes/sitemap.routes.js';
 import helmet from 'helmet';
 import { fileURLToPath } from 'url';
 import { generalLimiter } from './middleware/rateLimit.js';
+import integrationRoutes, { integrationAdminRoutes } from './routes/integration.routes.js';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -43,7 +44,7 @@ app.use(cors({
     },
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
     credentials: true,
-    allowedHeaders: ["Content-Type", "Authorization"],
+    allowedHeaders: ["Content-Type", "Authorization", "Idempotency-Key"],
     maxAge: 86400,
 }));
 
@@ -108,6 +109,8 @@ app.use('/api/products', productRoutes);
 app.use('/api/cart', cartRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/chat', chatRoutes);
+app.use('/api/integrations/v1', integrationRoutes);
+app.use('/api/integrations/admin', integrationAdminRoutes);
 app.use(sitemapRoutes);
 
 app.get('{*splat}', (req, res) => {

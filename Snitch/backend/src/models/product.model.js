@@ -24,6 +24,29 @@ const productSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    status: {
+      type: String,
+      enum: ["draft", "published", "archived"],
+      default: "published",
+    },
+    sku: {
+      type: String,
+      trim: true,
+      sparse: true,
+      unique: true,
+    },
+    stock: {
+      type: Number,
+      min: 0,
+    },
+    seoTitle: {
+      type: String,
+      trim: true,
+    },
+    seoDescription: {
+      type: String,
+      trim: true,
+    },
     price: {
       type: priceSchema,
       required: true,

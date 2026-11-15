@@ -42,3 +42,15 @@ export const paymentLimiter = rateLimit({
   legacyHeaders: false,
   message: { message: 'Too many payment requests, please try again later.' },
 });
+
+export const integrationLimiter = rateLimit({
+  windowMs: ONE_MINUTE,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many integration requests, please try again later.',
+    errors: [],
+  },
+});

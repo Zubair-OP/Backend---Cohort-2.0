@@ -36,13 +36,18 @@ async function tokenResponse(user, res, message) {
 
 export const register = async (req, res) => {
   try {
-    const { fullname, email, password, contact, isSeller } = req.body;
+    const fullname = req.body.fullname.trim();
+    const email = req.body.email.toLowerCase();
+    const { password, contact, isSeller } = req.body;
 
-    const existingUser = await usermodel.findOne({
-      $or: [{ email }, { contact }],
-    });
-    if (existingUser) {
-      return res.status(400).json({ message: "User already exists" });
+    const existingEmail = await usermodel.exists({ email });
+    if (existingEmail) {
+      return res.status(400).json({ message: "An account with this email already exists" });
+    }
+
+    const existingContact = await usermodel.exists({ contact });
+    if (existingContact) {
+      return res.status(400).json({ message: "An account with this contact number already exists" });
     }
 
     const newUser = await usermodel.create({
@@ -55,6 +60,9 @@ export const register = async (req, res) => {
 
     await tokenResponse(newUser, res, "User registered successfully");
   } catch (error) {
+    if (error?.code === 11000) {
+      return res.status(400).json({ message: "An account with these details already exists" });
+    }
     console.error("register failed:", error.message);
     res.status(500).json({ message: "Internal server error" });
   }
