@@ -90,6 +90,10 @@ export function validateProductInput(body, { partial = false } = {}) {
     }
   }
 
+  if (partial && body.price !== undefined && (typeof body.price !== "object" || body.price === null)) {
+    errors.push({ path: "price", msg: "Price must be an object with amount and currency" });
+  }
+
   if (body.status !== undefined && !STATUSES.includes(body.status)) {
     errors.push({ path: "status", msg: "Status must be draft, published, or archived" });
   }

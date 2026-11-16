@@ -38,6 +38,14 @@ describe("Integration product validation", () => {
   it("accepts a valid partial update", () => {
     expect(validateProductInput({ status: "published", stock: 4 }, { partial: true })).toEqual([]);
   });
+
+  it("rejects malformed partial price data", () => {
+    const errors = validateProductInput({ price: "invalid" }, { partial: true });
+
+    expect(errors).toEqual([
+      { path: "price", msg: "Price must be an object with amount and currency" },
+    ]);
+  });
 });
 
 describe("Integration image validation", () => {

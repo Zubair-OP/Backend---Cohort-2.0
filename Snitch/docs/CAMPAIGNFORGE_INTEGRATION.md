@@ -28,6 +28,14 @@ npm run integration:key -- activate --owner-email=admin-seller@example.com
 The generate/regenerate command prints the key once. Store it in the dashboard's server-side
 secret manager. HTTP responses never contain API keys.
 
+The seller email must also match `INTEGRATION_ADMIN_EMAIL` to use the management status and
+activate/revoke endpoints. Key regeneration is intentionally a backend CLI operation so the
+new secret is printed only once and is never returned by an HTTP response:
+
+```bash
+npm run integration:key -- regenerate --owner-email=admin-seller@example.com
+```
+
 ## Authentication
 
 Send this header on every integration API request:
