@@ -1,3 +1,4 @@
+import { AiCredit, reserveAiCredit } from "@/lib/ai-credits";
 import { getCurrentUser } from "@/lib/getCurrentUser";
 import { generateAiContent } from "@/lib/gemini";
 import connectToDB from "@/lib/mongodb";
@@ -9,6 +10,7 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ resumeId: string }> }
 ) {
+  let credit: AiCredit | null = null;
   try {
     await connectToDB();
 
@@ -176,9 +178,13 @@ export async function POST(
     9. Return ONLY the JSON. No text before or after.
     `;
 
+    credit = await reserveAiCredit();
+    if (!credit.ok) return credit.response;
+
     const result = await generateAiContent(prompt);
 
     if (!result) {
+      await credit?.refund();
       return NextResponse.json<ApiResponse>(
         { success: false, message: "AI failed to generate resume" },
         { status: 500 }
@@ -203,6 +209,7 @@ export async function POST(
       { status: 200 }
     );
   } catch (error) {
+    await credit?.refund();
     console.log("error in generate final resume api", error);
     return NextResponse.json<ApiResponse>(
       { success: false, message: "Something went wrong" },

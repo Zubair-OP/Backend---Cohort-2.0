@@ -3,7 +3,7 @@ import { ApiResponse } from "@/types/api.types";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/getCurrentUser";
 import UserModel from "@/models/user.model";
-import { StripeCheckoutBody } from "@/types/user.types";
+import { PaidPlan, StripeCheckoutBody } from "@/types/user.types";
 import { stripe } from "@/lib/stripe";
 
 export async function POST(req: NextRequest) {
@@ -14,7 +14,12 @@ export async function POST(req: NextRequest) {
     const body: StripeCheckoutBody = await req.json().catch(() => ({}));
     const plan = body.plan ?? "pro";
 
-    if (plan !== "pro") {
+    const PRICE_ENV: Record<PaidPlan, string> = {
+      pro: "STRIPE_PRICE_ID_PRO",
+      premium: "STRIPE_PRICE_ID_PREMIUM",
+    };
+
+    if (plan !== "pro" && plan !== "premium") {
       return NextResponse.json<ApiResponse>(
         {
           success: false,
@@ -24,7 +29,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const priceId = process.env.STRIPE_PRICE_ID_PRO;
+    const priceId = process.env[PRICE_ENV[plan]];
 
     if (!priceId) {
       return NextResponse.json<ApiResponse>(
@@ -57,9 +62,9 @@ export async function POST(req: NextRequest) {
       success_url: `${appUrl}/pricing?checkout=success`,
       cancel_url: `${appUrl}/pricing?checkout=cancelled`,
       client_reference_id: userId,
-      metadata: { userId },
+      metadata: { userId, plan },
       subscription_data: {
-        metadata: { userId },
+        metadata: { userId, plan },
       },
     });
 

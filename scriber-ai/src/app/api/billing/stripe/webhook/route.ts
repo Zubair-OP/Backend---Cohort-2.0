@@ -26,6 +26,9 @@ type StripeWebhookEvent = {
   };
 };
 
+/** the paid plan a checkout or subscription was for (older ones carry no plan: they were Pro) */
+const paidPlanFrom = (metadata?: Record<string, string>) => (metadata?.plan === "premium" ? "premium" : "pro");
+
 const updateUserFromSubscription = async (subscription: StripeSubscriptionPayload) => {
   const userId = subscription.metadata?.userId;
 
@@ -36,7 +39,7 @@ const updateUserFromSubscription = async (subscription: StripeSubscriptionPayloa
   await UserModel.findByIdAndUpdate(userId, {
     stripeSubscriptionId: subscription.id,
     stripeCustomerId: typeof subscription.customer === "string" ? subscription.customer : undefined,
-    plan: subscription.status === "active" ? "pro" : "free",
+    plan: subscription.status === "active" ? paidPlanFrom(subscription.metadata) : "free",
     subscriptionStatus: subscription.status === "active" ? "active" : subscription.status,
     currentPeriodEnd: subscription.current_period_end
       ? new Date(subscription.current_period_end * 1000)
@@ -86,7 +89,7 @@ export async function POST(req: NextRequest) {
         await UserModel.findByIdAndUpdate(userId, {
           stripeCustomerId: typeof session.customer === "string" ? session.customer : session.customer?.id,
           stripeSubscriptionId: typeof session.subscription === "string" ? session.subscription : session.subscription?.id,
-          plan: "pro",
+          plan: paidPlanFrom(session.metadata),
           subscriptionStatus: "active",
         });
       }

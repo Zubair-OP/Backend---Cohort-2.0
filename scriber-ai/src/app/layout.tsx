@@ -1,22 +1,55 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { Reddit_Sans, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
+
+const reddit = Reddit_Sans({
+  subsets: ["latin"],
+  variable: "--font-reddit",
+  display: "swap",
+});
+
+const jetbrains = JetBrains_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500"],
+  variable: "--font-jetbrains",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
-  title: "Scriber AI | Build a Resume That Lands Your Dream Job in 15 Minutes",
-  description: "Build a professional, ATS-optimized resume in minutes with AI-powered suggestions. Recruiter-approved templates that help you land 3x more interviews. Free to start.",
-  keywords: ["resume builder", "AI resume", "ATS resume", "resume templates", "job application", "career", "professional resume", "resume maker", "CV builder"],
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: "Scriber | Free AI Resume Builder with ATS-Ready Templates",
+    template: "%s | Scriber",
+  },
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
+  keywords: [
+    "AI resume builder",
+    "ATS resume",
+    "resume templates",
+    "free resume maker",
+    "CV builder",
+    "resume PDF",
+    "Gemini resume writer",
+  ],
+  authors: [{ name: SITE_NAME }],
+  creator: SITE_NAME,
+  publisher: SITE_NAME,
+  category: "Business",
+  alternates: { canonical: "/" },
   openGraph: {
-    title: "Scriber AI | Build a Resume That Lands Your Dream Job",
-    description: "Build a professional, ATS-optimized resume in minutes with AI-powered suggestions. Recruiter-approved templates that help you land 3x more interviews.",
-    url: "https://scriber.ai",
-    siteName: "Scriber AI",
-    locale: "en_US",
     type: "website",
+    url: "/",
+    siteName: SITE_NAME,
+    locale: "en_US",
+    title: "Scriber | Free AI Resume Builder with ATS-Ready Templates",
+    description: SITE_DESCRIPTION,
   },
   twitter: {
     card: "summary_large_image",
-    title: "Scriber AI | Build a Resume That Lands Your Dream Job",
-    description: "Build a professional, ATS-optimized resume in minutes with AI-powered suggestions.",
+    title: "Scriber | Free AI Resume Builder",
+    description: SITE_DESCRIPTION,
   },
   robots: {
     index: true,
@@ -29,9 +62,38 @@ export const metadata: Metadata = {
       "max-snippet": -1,
     },
   },
-  alternates: {
-    canonical: "https://scriber.ai",
+  icons: {
+    icon: [{ url: "/favicon.svg", type: "image/svg+xml" }],
   },
+  formatDetection: { telephone: false, email: false, address: false },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#0f1f10",
+  colorScheme: "dark",
+  width: "device-width",
+  initialScale: 1,
+};
+
+const siteSchema = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": `${SITE_URL}/#org`,
+      name: SITE_NAME,
+      url: SITE_URL,
+      logo: `${SITE_URL}/favicon.svg`,
+    },
+    {
+      "@type": "WebSite",
+      "@id": `${SITE_URL}/#website`,
+      name: SITE_NAME,
+      url: SITE_URL,
+      publisher: { "@id": `${SITE_URL}/#org` },
+      inLanguage: "en",
+    },
+  ],
 };
 
 export default function RootLayout({
@@ -40,21 +102,22 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="scroll-smooth" suppressHydrationWarning>
+    <html lang="en" className={`${reddit.variable} ${jetbrains.variable}`} suppressHydrationWarning>
       <head>
-        <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        {/* eslint-disable-next-line @next/next/no-page-custom-font */}
         <link
-          href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700;800;900&display=swap"
           rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0..1,0&display=block"
         />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
-          rel="stylesheet"
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(siteSchema) }}
         />
       </head>
-      <body className="bg-background text-on-surface font-sans antialiased min-h-screen flex flex-col" suppressHydrationWarning>
+      <body className="bg-bg text-ink font-sans antialiased min-h-screen flex flex-col" suppressHydrationWarning>
+        <a href="#main" className="skip-link">
+          Skip to content
+        </a>
         {children}
       </body>
     </html>

@@ -21,6 +21,14 @@ export async function POST(req: NextRequest) {
         status: 400
     })
 
+    if (typeof password !== "string" || password.length < 6) return NextResponse.json<ApiResponse>(
+        {
+            success: false,
+            message: "Password must be at least 6 characters",
+        },
+        { status: 400 }
+    )
+
     const normalizedEmail = email.toLowerCase().trim()
     const user = await UserModel.findOne({email: normalizedEmail})
 

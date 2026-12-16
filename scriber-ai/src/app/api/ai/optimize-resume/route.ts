@@ -1,8 +1,10 @@
+import { AiCredit, reserveAiCredit } from "@/lib/ai-credits";
 import { generateAiContent } from "@/lib/gemini";
 import { ApiResponse } from "@/types/api.types";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function POST(req: NextRequest) {
+  let credit: AiCredit | null = null;
   try {
     const body = await req.json();
     const { userData, templateId } = body;
@@ -83,9 +85,13 @@ REQUIRED JSON STRUCTURE:
 }
 `;
 
+    credit = await reserveAiCredit();
+    if (!credit.ok) return credit.response;
+
     const result = await generateAiContent(prompt);
 
     if (!result) {
+      await credit?.refund();
       return NextResponse.json<ApiResponse>(
         { success: false, message: "AI generation failed" },
         { status: 500 }
@@ -109,6 +115,7 @@ REQUIRED JSON STRUCTURE:
       { status: 200 }
     );
   } catch (error) {
+    await credit?.refund();
     console.error("Error in optimize-resume API:", error);
     return NextResponse.json<ApiResponse>(
       { success: false, message: "Failed to optimize resume" },

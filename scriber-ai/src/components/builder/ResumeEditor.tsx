@@ -12,7 +12,7 @@ interface ResumeEditorProps {
   addWorkExperience: () => void;
   updateWorkExperience: (
     index: number,
-    updates: Partial<IResume["workExperience"][0]>
+    updates: Partial<NonNullable<IResume["workExperience"]>[number]>
   ) => void;
   removeWorkExperience: (index: number) => void;
   addEducation: () => void;

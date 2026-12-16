@@ -11,8 +11,10 @@ export interface Iuser {
     stripeCustomerId?: string,
     stripeSubscriptionId?: string,
     subscriptionStatus?: "free" | "active" | "past_due" | "canceled",
-    plan?: "free" | "pro",
+    plan?: "free" | "pro" | "premium",
     currentPeriodEnd?: Date,
+    aiCreditsUsed?: number,
+    aiCreditsPeriod?: string,
 }
 
 export interface RegisterBody {
@@ -45,6 +47,8 @@ export interface JWTPayload {
     userId:string
 }
 
+export type PaidPlan = "pro" | "premium";
+
 export interface StripeCheckoutBody {
-    plan?: "pro",
+    plan?: PaidPlan,
 }

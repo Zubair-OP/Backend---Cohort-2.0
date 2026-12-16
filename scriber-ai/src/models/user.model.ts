@@ -53,11 +53,20 @@ const userSchema = new mongoose.Schema<NewDocument>({
     },
     plan: {
         type: String,
-        enum: ["free", "pro"],
+        enum: ["free", "pro", "premium"],
         default: "free",
     },
     currentPeriodEnd: {
         type: Date,
+    },
+    // AI requests used this month, and the month they count for ("2026-12")
+    aiCreditsUsed: {
+        type: Number,
+        default: 0,
+        min: 0,
+    },
+    aiCreditsPeriod: {
+        type: String,
     },
 },{
     timestamps: true

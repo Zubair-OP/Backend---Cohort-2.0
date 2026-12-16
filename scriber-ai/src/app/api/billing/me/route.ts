@@ -3,6 +3,7 @@ import { ApiResponse } from "@/types/api.types";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/getCurrentUser";
 import UserModel from "@/models/user.model";
+import { getAiUsage } from "@/lib/ai-credits";
 
 export async function GET() {
   try {
@@ -21,6 +22,8 @@ export async function GET() {
       );
     }
 
+    const ai = await getAiUsage(userId);
+
     return NextResponse.json<ApiResponse>(
       {
         success: true,
@@ -32,6 +35,7 @@ export async function GET() {
             currentPeriodEnd: user.currentPeriodEnd,
             stripeCustomerId: user.stripeCustomerId,
           },
+          ai,
         },
       },
       { status: 200 }

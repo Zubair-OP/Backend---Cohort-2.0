@@ -1,3 +1,4 @@
+import { AiCredit, reserveAiCredit } from "@/lib/ai-credits";
 import { generateAiContent } from "@/lib/gemini";
 import { getCurrentUser } from "@/lib/getCurrentUser";
 import { GenerateSummaryBody } from "@/types/ai.types";
@@ -5,6 +6,7 @@ import { ApiResponse } from "@/types/api.types";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function POST(req: NextRequest) {
+    let credit: AiCredit | null = null;
     try {
         await getCurrentUser();
 
@@ -63,6 +65,9 @@ export async function POST(req: NextRequest) {
         Return only the resume summary text.
         `;
 
+        credit = await reserveAiCredit();
+        if (!credit.ok) return credit.response;
+
         const result = await generateAiContent(prompt);
 
         const summary = result;
@@ -76,6 +81,7 @@ export async function POST(req: NextRequest) {
         })
 
     } catch (error) {
+        await credit?.refund();
         console.log("error in Generate summary api", error);
         return NextResponse.json<ApiResponse>(
             {

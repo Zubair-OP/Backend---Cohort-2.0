@@ -1,3 +1,4 @@
+import { AiCredit, reserveAiCredit } from "@/lib/ai-credits";
 import { generateAiContent } from "@/lib/gemini";
 import { getCurrentUser } from "@/lib/getCurrentUser";
 import type { ImproveContentBody } from "@/types/ai.types";
@@ -5,6 +6,7 @@ import { ApiResponse } from "@/types/api.types";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function POST(req: NextRequest) {
+  let credit: AiCredit | null = null;
   try {
     await getCurrentUser();
 
@@ -67,6 +69,9 @@ export async function POST(req: NextRequest) {
       Return ONLY the improved ATS-friendly resume content.
       `;
 
+    credit = await reserveAiCredit();
+    if (!credit.ok) return credit.response;
+
     const improvedContent = await generateAiContent(prompt);
 
     return NextResponse.json<ApiResponse>(
@@ -80,6 +85,7 @@ export async function POST(req: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
+    await credit?.refund();
     console.log("error in improvedContent api", error);
     return NextResponse.json<ApiResponse>(
       {

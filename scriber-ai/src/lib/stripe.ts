@@ -10,6 +10,24 @@ const getStripeSecretKey = () => {
   return secret;
 };
 
-export const stripe = new Stripe(getStripeSecretKey(), {
-  apiVersion: "2025-07-30.basil",
+let client: Stripe | null = null;
+
+/**
+ * Created on first use, so importing this module never throws when the key is missing
+ * (for example during `next build`, or on pages that never touch billing).
+ */
+export const getStripe = (): Stripe => {
+  if (!client) {
+    client = new Stripe(getStripeSecretKey(), {
+      apiVersion: "2025-07-30.basil" as Stripe.StripeConfig["apiVersion"],
+    });
+  }
+
+  return client;
+};
+
+export const stripe = new Proxy({} as Stripe, {
+  get(_target, property) {
+    return Reflect.get(getStripe(), property);
+  },
 });

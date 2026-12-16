@@ -1,5 +1,17 @@
-import { SiteHeader } from "@/components/home/sections/site-header";
-import { SiteFooter } from "@/components/home/sections/site-footer";
+import type { Metadata } from "next";
+
+import { SiteFooter } from "@/components/site/footer";
+import { SiteHeader } from "@/components/site/header";
+
+/*
+  NOTE: these quotes and portraits are placeholders, not real customers. The page is kept out of
+  search (noindex) and out of the navigation until real, consented reviews replace them.
+*/
+export const metadata: Metadata = {
+  title: "Customer Stories",
+  description: "What job seekers say about building their resume with Scriber.",
+  robots: { index: false, follow: true },
+};
 
 interface TestimonialCard {
   quote: string;
@@ -56,58 +68,34 @@ const TESTIMONIALS: TestimonialCard[] = [
 
 export default function TestimonialsPage() {
   return (
-    <div className="min-h-screen flex flex-col bg-background text-on-surface">
+    <>
       <SiteHeader />
-
-      <main className="flex-grow pt-28 pb-20 px-4 md:px-10">
-        <div className="max-w-[1200px] mx-auto text-center mb-16">
-          <span className="inline-flex items-center px-3 py-1 mb-4 bg-secondary-container/60 text-on-secondary-container font-label-sm rounded-full border border-secondary-container/20">
-            Success Stories
-          </span>
-          <h1 className="font-display-lg text-on-surface mb-4">
-            Loved by job seekers worldwide
-          </h1>
-          <p className="font-body-lg text-on-surface-variant max-w-2xl mx-auto">
-            Discover how millions of professionals unlocked new career opportunities using Scriber Builder.
-          </p>
-        </div>
-
-        <div className="max-w-[1200px] mx-auto grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-          {TESTIMONIALS.map((item, index) => (
-            <div
-              key={index}
-              className="bg-surface border border-surface-variant p-8 rounded-2xl flex flex-col justify-between hover:border-primary-container transition-all shadow-sm"
-            >
-              <div>
-                <div className="flex gap-1 mb-4">
-                  {Array.from({ length: item.rating }).map((_, i) => (
-                    <span key={i} className="material-symbols-outlined text-[20px] text-amber-500 fill">
-                      star
-                    </span>
-                  ))}
-                </div>
-                <p className="font-body-lg text-on-surface italic mb-8">
-                  &quot;{item.quote}&quot;
-                </p>
-              </div>
-
-              <div className="flex items-center gap-4 border-t border-surface-variant/50 pt-4">
-                <img
-                  src={item.avatar}
-                  alt={item.name}
-                  className="w-12 h-12 rounded-full object-cover"
-                />
-                <div>
-                  <p className="font-title-md text-on-surface">{item.name}</p>
-                  <p className="font-label-sm text-on-surface-variant">{item.role}</p>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
+      <main id="main" className="flex-grow pt-[72px]">
+        <section className="section">
+          <div className="wrap">
+            <p className="t-eyebrow enter">Customer stories</p>
+            <h1 className="t-hero mt-4 max-w-3xl enter" style={{ ["--d" as string]: "80ms" }}>
+              Resume stories from Scriber users
+            </h1>
+            <ul className="mt-14 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+              {TESTIMONIALS.map((item) => (
+                <li key={item.name} className="card m-nolift flex flex-col justify-between p-8">
+                  <blockquote className="text-lg leading-relaxed">“{item.quote}”</blockquote>
+                  <div className="mt-8 flex items-center gap-4 border-t border-line pt-5">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={item.avatar} alt="" width={48} height={48} loading="lazy" className="h-12 w-12 rounded-full object-cover" />
+                    <div>
+                      <p className="font-medium">{item.name}</p>
+                      <p className="text-sm text-muted">{item.role}</p>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
       </main>
-
       <SiteFooter />
-    </div>
+    </>
   );
 }
