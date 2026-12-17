@@ -26,8 +26,8 @@ This project focuses on a conversational experience where users can sign in, sta
 - Cookie-based sessions
 - Socket.IO
 - LangChain
-- Groq
-- Google GenAI integration
+- Groq (Whisper voice transcription)
+- Google Gemini (answers + tool calling)
 - Tavily integration
 - Multer
 - Helmet, CORS, Morgan
@@ -42,7 +42,6 @@ This project focuses on a conversational experience where users can sign in, sta
 - Socket.IO client
 - React Markdown
 - remark-gfm
-- React Speech Recognition
 - Tailwind CSS
 - Highlight.js
 
@@ -92,7 +91,8 @@ This project focuses on a conversational experience where users can sign in, sta
 
 ### Frontend Routes
 
-- `/` - Chat dashboard
+- `/` - New thread (home)
+- `/c/:chatId` - An existing thread
 - `/login` - Login page
 - `/register` - Register page
 
@@ -103,15 +103,19 @@ This project focuses on a conversational experience where users can sign in, sta
 - `POST /api/auth/register`
 - `POST /api/auth/login`
 - `GET /api/auth/get-me`
-- `GET /api/auth/logout`
+- `POST /api/auth/logout`
 
 #### Chat
 
-- `POST /api/chat/message`
-- `POST /api/chat/message/stream`
-- `GET /api/chat`
-- `GET /api/chat/messages/:Id`
-- `DELETE /api/chat/delete/:Id`
+- `POST /api/chats/message`
+- `POST /api/chats/message/stream` (Server-Sent Events: `start`, `searching`, `sources`, text chunks, `done`)
+- `GET /api/chats`
+- `GET /api/chats/messages/:Id`
+- `DELETE /api/chats/delete/:Id`
+
+#### Voice
+
+- `POST /api/transcribe` (audio upload, Groq Whisper)
 
 ## Repository Structure
 
@@ -180,11 +184,13 @@ The frontend typically runs on `http://localhost:5173`.
 ### Backend `.env`
 
 ```env
-MONGO_URI=your_mongodb_connection_string
+MONGODB_URI=your_mongodb_connection_string
 JWT_SECRET=your_jwt_secret
-GROQ_API_KEY=your_groq_api_key
-GROQ_MODEL=meta-llama/llama-4-scout-17b-16e-instruct
+GOOGLE_API_KEY=your_gemini_api_key
+# GEMINI_MODEL=gemini-2.5-flash
 TAVILY_API_KEY=your_tavily_api_key
+GROQ_API_KEY=your_groq_api_key   # voice input
+FRONTEND_URL=http://localhost:5173
 NODE_ENV=development
 ```
 

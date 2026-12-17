@@ -1,103 +1,131 @@
-import { useState } from 'react'
-import { Link, useNavigate } from 'react-router'
-import './auth.css'
-import { useAuth } from '../hooks/useAuth'
-import { useSelector } from 'react-redux'
+import { useState } from "react";
+import { Link, useNavigate } from "react-router";
+import { CheckIcon } from "@heroicons/react/20/solid";
+import { useAuth } from "../hooks/useAuth";
+import AuthLayout, { Field, FormError, SubmitButton } from "../components/AuthLayout";
+
+// Mirrors the backend validator so users see the rules before submitting.
+const PASSWORD_RULES = [
+  { label: "8+ characters", test: (p) => p.length >= 8 },
+  { label: "Uppercase", test: (p) => /[A-Z]/.test(p) },
+  { label: "Lowercase", test: (p) => /[a-z]/.test(p) },
+  { label: "Number", test: (p) => /\d/.test(p) },
+];
+
+const USERNAME_PATTERN = /^[a-zA-Z0-9_]{3,30}$/;
 
 const Register = () => {
-  const [formData, setFormData] = useState({ username: '', email: '', password: '' })
-  const { handleRegister } = useAuth()
-  const { error, loading } = useSelector((state) => state.auth)
-  const navigate = useNavigate()
+  const [formData, setFormData] = useState({ username: "", email: "", password: "" });
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState(null);
+  const { handleRegister } = useAuth();
+  const navigate = useNavigate();
 
   const handleChange = (event) => {
-    const { name, value } = event.target
-    setFormData((prev) => ({ ...prev, [name]: value }))
-  }
+    const { name, value } = event.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
+    if (error) setError(null);
+  };
 
   const handleSubmit = async (event) => {
-    event.preventDefault()
-    const result = await handleRegister(formData.username, formData.email, formData.password)
-    if (result.success) {
-      setFormData({ username: '', email: '', password: '' })
-      navigate('/')
+    event.preventDefault();
+
+    if (!USERNAME_PATTERN.test(formData.username)) {
+      setError("Username must be 3 to 30 characters: letters, numbers or underscore.");
+      return;
     }
-  }
+    if (!PASSWORD_RULES.every((rule) => rule.test(formData.password))) {
+      setError("Password needs 8+ characters with an uppercase letter, a lowercase letter and a number.");
+      return;
+    }
+
+    setSubmitting(true);
+    const result = await handleRegister(formData.username, formData.email, formData.password);
+    setSubmitting(false);
+
+    if (result.success) {
+      navigate("/", { replace: true });
+    } else {
+      setError(result.error);
+    }
+  };
+
+  const passwordHint = (
+    <ul className="flex flex-wrap gap-1.5 pt-0.5" aria-label="Password requirements">
+      {PASSWORD_RULES.map((rule) => {
+        const ok = rule.test(formData.password);
+        return (
+          <li
+            key={rule.label}
+            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11.5px] transition-colors duration-200 ${
+              ok ? "border-amber-line bg-amber-wash text-amber" : "border-line text-ink-muted"
+            }`}
+          >
+            <CheckIcon className={`w-3 h-3 transition-opacity ${ok ? "opacity-100" : "opacity-30"}`} />
+            {rule.label}
+          </li>
+        );
+      })}
+    </ul>
+  );
 
   return (
-    <section className="auth-page">
-      <div className="auth-card">
-        <div className="auth-logo">P</div>
-        <h1 className="auth-title">Create account</h1>
-        <p className="auth-subtitle">Join and start exploring</p>
+    <AuthLayout
+      title="Create your account"
+      subtitle="Free to use. Your threads are saved to your account."
+      footer={
+        <>
+          Already have an account?{" "}
+          <Link to="/login" className="font-medium text-ink underline decoration-line-strong underline-offset-4 hover:decoration-amber">
+            Sign in
+          </Link>
+        </>
+      }
+    >
+      <form className="space-y-5" onSubmit={handleSubmit}>
+        <Field
+          id="register-username"
+          label="Username"
+          name="username"
+          value={formData.username}
+          onChange={handleChange}
+          placeholder="e.g. ada_lovelace"
+          autoComplete="username"
+          maxLength={30}
+          required
+          autoFocus
+        />
+        <Field
+          id="register-email"
+          label="Email"
+          type="email"
+          name="email"
+          value={formData.email}
+          onChange={handleChange}
+          placeholder="you@example.com"
+          autoComplete="email"
+          required
+        />
+        <Field
+          id="register-password"
+          label="Password"
+          type="password"
+          name="password"
+          value={formData.password}
+          onChange={handleChange}
+          placeholder="Create a password"
+          autoComplete="new-password"
+          maxLength={128}
+          required
+          hint={passwordHint}
+        />
+        <FormError message={error} />
+        <SubmitButton loading={submitting} loadingText="Creating account">
+          Create account
+        </SubmitButton>
+      </form>
+    </AuthLayout>
+  );
+};
 
-        <form className="auth-form" onSubmit={handleSubmit}>
-          <div className="auth-field">
-            <label className="auth-label" htmlFor="register-username">Username</label>
-            <input
-              id="register-username"
-              className="auth-input"
-              type="text"
-              name="username"
-              value={formData.username}
-              onChange={handleChange}
-              placeholder="Choose a username"
-              required
-              autoComplete="username"
-            />
-          </div>
-
-          <div className="auth-field">
-            <label className="auth-label" htmlFor="register-email">Email</label>
-            <input
-              id="register-email"
-              className="auth-input"
-              type="email"
-              name="email"
-              value={formData.email}
-              onChange={handleChange}
-              placeholder="you@example.com"
-              required
-              autoComplete="email"
-            />
-          </div>
-
-          <div className="auth-field">
-            <label className="auth-label" htmlFor="register-password">Password</label>
-            <input
-              id="register-password"
-              className="auth-input"
-              type="password"
-              name="password"
-              value={formData.password}
-              onChange={handleChange}
-              placeholder="Create a strong password"
-              required
-              minLength={6}
-              autoComplete="new-password"
-            />
-          </div>
-
-          {error && <p className="auth-error" role="alert">{error}</p>}
-
-          <button className="auth-button" type="submit" disabled={loading}>
-            {loading ? (
-              <span className="flex items-center justify-center gap-2">
-                <span className="w-4 h-4 border-2 border-surface-0/30 border-t-surface-0 rounded-full animate-spin" />
-                Creating account...
-              </span>
-            ) : (
-              "Create account"
-            )}
-          </button>
-        </form>
-
-        <p className="auth-footer">
-          Already have an account? <Link to="/login">Sign in</Link>
-        </p>
-      </div>
-    </section>
-  )
-}
-
-export default Register
+export default Register;

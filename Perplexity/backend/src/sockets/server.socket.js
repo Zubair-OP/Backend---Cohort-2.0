@@ -1,6 +1,14 @@
 import { Server } from "socket.io";
 import jwt from "jsonwebtoken";
 
+function readCookie(header, name) {
+  const match = header
+    ?.split(";")
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(`${name}=`));
+  return match ? decodeURIComponent(match.slice(name.length + 1)) : null;
+}
+
 let io;
 
 export async function initSocket(httpserver) {
@@ -17,7 +25,9 @@ export async function initSocket(httpserver) {
 
   // Authenticate WebSocket connections via JWT
   io.use((socket, next) => {
+    // The auth cookie is httpOnly, so browsers send it in the handshake headers
     const token =
+      readCookie(socket.handshake.headers?.cookie, "token") ||
       socket.handshake.auth?.token ||
       socket.handshake.headers?.authorization?.replace("Bearer ", "");
 

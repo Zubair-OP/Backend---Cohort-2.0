@@ -1,232 +1,331 @@
-import { useEffect, useRef } from "react";
-import { useDispatch, useSelector } from "react-redux";
-import { InitializeSocket } from "../services/chat.socket";
+import { useCallback, useRef } from "react";
+import { useDispatch, useSelector, useStore } from "react-redux";
+import { useNavigate } from "react-router";
 import { streamMessage, getChats, getChatMessages, deleteChat } from "../services/api.services";
 import {
-  setSidebarCollapsed as setSidebarCollapsedAction,
-  setIsLoading,
-  setStreamingMessageId,
+  normalizeMessage,
+  setSidebarCollapsed,
+  setMobileSidebarOpen,
+  setChats,
+  upsertChat,
+  removeChat,
+  setCurrentChatId,
+  setThreadLoading,
   setMessages,
   addMessage,
-  updateMessageById,
-  setCurrentChatId,
-  setSelectedChat,
-  setChats,
-  deleteChatById,
+  updateMessage,
+  appendToMessage,
+  removeMessages,
+  setStreaming,
 } from "../../chat.slice";
+import { setUser } from "../../../Auth/auth.slice";
+import { toast } from "../../../../lib/toast";
+
+// One in-flight answer at a time across the app.
+let activeController = null;
+let threadRequestId = 0;
+
+export function abortActiveStream() {
+  activeController?.abort();
+  activeController = null;
+}
 
 export function useChat() {
   const dispatch = useDispatch();
-  const {
-    sidebarCollapsed,
-    isLoading,
-    streamingMessageId,
-    messages,
-    currentChatId,
-    selectedChat,
-    chats,
-  } = useSelector((state) => state.chat);
+  const store = useStore();
+  const navigate = useNavigate();
+  const chatState = useSelector((state) => state.chat);
 
-  /**
-   * AbortController ref — created fresh for each message send.
-   * Calling abortControllerRef.current.abort() cancels the fetch mid-stream.
-   */
-  const abortControllerRef = useRef(null);
+  // Smooth typing: chunks are buffered and revealed a few characters per
+  // frame, faster when the backlog grows, so big chunks never "jump".
+  const typerRef = useRef({ id: null, pending: "", frame: null, waiters: [] });
 
-  // ── Load sidebar chat list ──────────────────────────────────────────────────
-  const loadChats = async () => {
-    try {
-      const res = await getChats();
-      if (res.chats) dispatch(setChats(res.chats));
-    } catch (err) {
-      console.error("Failed to load chats:", err);
+  const tick = useCallback(() => {
+    const typer = typerRef.current;
+    typer.frame = null;
+    if (typer.pending && typer.id) {
+      const count = Math.max(3, Math.ceil(typer.pending.length / 10));
+      dispatch(appendToMessage({ id: typer.id, text: typer.pending.slice(0, count) }));
+      typer.pending = typer.pending.slice(count);
     }
+    if (typer.pending) {
+      typer.frame = requestAnimationFrame(tick);
+    } else {
+      typer.waiters.splice(0).forEach((resolve) => resolve());
+    }
+  }, [dispatch]);
+
+  const typeText = (id, text) => {
+    const typer = typerRef.current;
+    typer.id = id;
+    typer.pending += text;
+    typer.frame ??= requestAnimationFrame(tick);
   };
 
-  useEffect(() => {
-    InitializeSocket();
-    loadChats();
-  }, []);
+  // Resolves once everything buffered has been shown.
+  const drainTyper = () =>
+    new Promise((resolve) => {
+      const typer = typerRef.current;
+      if (!typer.pending && !typer.frame) resolve();
+      else typer.waiters.push(resolve);
+    });
 
-  // ── Delete a chat ───────────────────────────────────────────────────────────
+  // Shows any buffered text at once (on Stop).
+  const flushTyper = () => {
+    const typer = typerRef.current;
+    if (typer.frame) cancelAnimationFrame(typer.frame);
+    if (typer.pending && typer.id) dispatch(appendToMessage({ id: typer.id, text: typer.pending }));
+    typer.pending = "";
+    typer.frame = null;
+    typer.waiters.splice(0).forEach((resolve) => resolve());
+  };
+
+  // Drops buffered text (on errors or when leaving the thread).
+  const clearTyper = () => {
+    const typer = typerRef.current;
+    if (typer.frame) cancelAnimationFrame(typer.frame);
+    typer.pending = "";
+    typer.frame = null;
+    typer.waiters.splice(0).forEach((resolve) => resolve());
+  };
+
+  const closeMobileSidebar = () => {
+    if (store.getState().chat.mobileSidebarOpen) dispatch(setMobileSidebarOpen(false));
+  };
+
+  // ── Sidebar list ──────────────────────────────────────────────────────────
+  const loadChats = useCallback(async () => {
+    try {
+      const res = await getChats();
+      dispatch(setChats(res.chats ?? []));
+    } catch (err) {
+      dispatch(setChats([]));
+      if (err.response?.status === 401) dispatch(setUser(null));
+      else toast.error("Couldn't load your threads.");
+    }
+  }, [dispatch]);
+
+  // ── Load a thread (driven by the /c/:chatId route) ────────────────────────
+  const loadThread = useCallback(
+    async (chatId) => {
+      abortActiveStream();
+      const requestId = ++threadRequestId;
+
+      dispatch(setCurrentChatId(chatId));
+      dispatch(setMessages([]));
+      dispatch(setThreadLoading(true));
+
+      try {
+        const res = await getChatMessages(chatId);
+        if (requestId !== threadRequestId) return; // a newer thread was opened
+        dispatch(setMessages((res.messages ?? []).map(normalizeMessage)));
+      } catch (err) {
+        if (requestId !== threadRequestId) return;
+        if (err.response?.status === 401) {
+          dispatch(setUser(null));
+          return;
+        }
+        toast.error(err.response?.status === 404 ? "That thread no longer exists." : "Couldn't open that thread.");
+        dispatch(setCurrentChatId(null));
+        navigate("/", { replace: true });
+      } finally {
+        if (requestId === threadRequestId) dispatch(setThreadLoading(false));
+      }
+    },
+    [dispatch, navigate]
+  );
+
+  // Clears the screen for a fresh question (route "/").
+  const resetThread = useCallback(() => {
+    abortActiveStream();
+    threadRequestId++;
+    dispatch(setCurrentChatId(null));
+    dispatch(setMessages([]));
+    dispatch(setThreadLoading(false));
+  }, [dispatch]);
+
+  const openChat = (chatId) => {
+    closeMobileSidebar();
+    if (chatId !== store.getState().chat.currentChatId) navigate(`/c/${chatId}`);
+  };
+
+  const newThread = () => {
+    closeMobileSidebar();
+    if (store.getState().chat.currentChatId || store.getState().chat.messages.length) {
+      resetThread();
+    }
+    navigate("/");
+  };
+
+  // ── Delete ────────────────────────────────────────────────────────────────
   const handleDeleteChat = async (chatId) => {
     try {
       await deleteChat(chatId);
-      dispatch(deleteChatById(chatId));
-      if (currentChatId === chatId) {
-        dispatch(setCurrentChatId(null));
-        dispatch(setMessages([]));
+      dispatch(removeChat(chatId));
+      if (store.getState().chat.currentChatId === chatId) {
+        resetThread();
+        navigate("/", { replace: true });
       }
-    } catch (err) {
-      console.error("Failed to delete chat:", err);
+      toast("Thread deleted");
+    } catch {
+      toast.error("Couldn't delete that thread. Please try again.");
     }
   };
 
-  // ── Select a chat and load its messages ─────────────────────────────────────
-  const handleSelectChat = async (chatId) => {
-    try {
-      dispatch(setIsLoading(true));
-      const res = await getChatMessages(chatId);
-      if (res.messages) {
-        dispatch(setMessages(res.messages));
-        dispatch(setCurrentChatId(chatId));
-      }
-      const chat = chats.find((c) => c._id === chatId);
-      dispatch(setSelectedChat(chat || null));
-      if (window.innerWidth < 768 && !sidebarCollapsed) {
-        dispatch(setSidebarCollapsedAction(true));
-      }
-    } catch (err) {
-      console.error("Failed to load chat messages:", err);
-    } finally {
-      dispatch(setIsLoading(false));
-    }
-  };
-
-  // ── Start a new chat session ────────────────────────────────────────────────
-  const handleNewChat = () => {
-    dispatch(setCurrentChatId(null));
-    dispatch(setMessages([]));
-    if (window.innerWidth < 768 && !sidebarCollapsed) {
-      dispatch(setSidebarCollapsedAction(true));
-    }
-  };
-
-  // ── Abort the current in-flight stream ─────────────────────────────────────
+  // ── Stop ──────────────────────────────────────────────────────────────────
   const handleStop = () => {
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
+    const { streamingMessageId } = store.getState().chat;
+    abortActiveStream();
+    if (streamingMessageId) {
+      flushTyper();
+      dispatch(updateMessage({ id: streamingMessageId, changes: { status: "stopped" } }));
     }
   };
 
-  // ── Send a message and stream the response ──────────────────────────────────
-  const handleSend = async (text) => {
-    if (!text.trim()) return;
+  // ── Ask ───────────────────────────────────────────────────────────────────
+  const handleSend = async (rawText) => {
+    const text = rawText.trim();
+    const state = store.getState().chat;
+    if (!text || state.isStreaming) return;
 
-    // Create a fresh AbortController for this request
     const controller = new AbortController();
-    abortControllerRef.current = controller;
+    activeController = controller;
 
-    const assistantMessageId = `stream-${Date.now()}`;
-    let assistantContent = "";
+    const chatIdAtSend = state.currentChatId;
+    const stamp = Date.now();
+    const userMessageId = `user-${stamp}`;
+    const assistantId = `assistant-${stamp}`;
 
-    // 1. Immediately add the user message to state
-    dispatch(addMessage({ id: `user-${Date.now()}`, role: "user", content: text }));
+    dispatch(addMessage({ id: userMessageId, role: "user", content: text, status: "done" }));
+    dispatch(
+      addMessage({ id: assistantId, role: "assistant", content: "", sources: [], status: "pending", queries: [] })
+    );
+    dispatch(setStreaming(assistantId));
 
-    // 2. Add an empty assistant placeholder that we'll fill chunk by chunk
-    dispatch(addMessage({ id: assistantMessageId, role: "assistant", content: "", sources: [] }));
-    dispatch(setStreamingMessageId(assistantMessageId));
-    dispatch(setIsLoading(true));
+    const isCurrent = () => activeController === controller;
+    let finishing = null; // work queued by the "done" event
+
+    clearTyper();
+    typerRef.current.id = assistantId;
 
     try {
-      // 3. Open the SSE stream
       await streamMessage(
         text,
-        currentChatId,
+        chatIdAtSend,
         {
-          // Named event: server confirmed chat id + title
-          onStart: ({ chat }) => {
-            if (!currentChatId && chat?._id) {
+          onStart: ({ chat, isNew }) => {
+            if (!chat?._id || !isCurrent()) return;
+            dispatch(upsertChat({ _id: chat._id, title: chat.title }));
+            if (isNew) {
+              // Set the id first so the route change doesn't reload the thread.
               dispatch(setCurrentChatId(chat._id));
-              loadChats(); // update sidebar title
+              navigate(`/c/${chat._id}`, { replace: true });
             }
           },
-
-          // Named event: model is in reasoning/thinking phase
+          onSearching: ({ queries }) => {
+            if (!isCurrent()) return;
+            dispatch(updateMessage({ id: assistantId, changes: { status: "searching", queries: queries ?? [] } }));
+          },
+          onSources: ({ sources }) => {
+            if (!isCurrent()) return;
+            dispatch(updateMessage({ id: assistantId, changes: { sources: sources ?? [], status: "reading" } }));
+          },
           onThinking: () => {
-            dispatch(
-              updateMessageById({
-                id: assistantMessageId,
-                changes: { content: "", isThinking: true },
-              })
-            );
+            if (!isCurrent()) return;
+            dispatch(updateMessage({ id: assistantId, changes: { status: "thinking" } }));
           },
-
-          // Plain data token chunk: append to assistant message
-          onChunk: ({ token }) => {
-            assistantContent += token;
-            dispatch(
-              updateMessageById({
-                id: assistantMessageId,
-                changes: { content: assistantContent, isThinking: false },
-              })
-            );
+          onChunk: (token) => {
+            if (!isCurrent()) return;
+            typeText(assistantId, token);
           },
-
-          // Named event: stream finished, replace placeholder with persisted message
           onDone: ({ chat, aiMessage }) => {
-            if (chat?._id) {
-              dispatch(setCurrentChatId(chat._id));
-            }
+            finishing = (async () => {
+            await drainTyper();
+            if (!isCurrent()) return;
+            if (chat?._id) dispatch(upsertChat({ _id: chat._id, title: chat.title }));
             dispatch(
-              updateMessageById({
-                id: assistantMessageId,
+              updateMessage({
+                id: assistantId,
                 changes: {
-                  id: aiMessage?._id || assistantMessageId,
-                  content:
-                    aiMessage?.content ||
-                    assistantContent ||
-                    "I couldn't process that response.",
-                  sources: aiMessage?.sources || [],
+                  status: "done",
+                  ...(aiMessage && {
+                    content: aiMessage.content,
+                    sources: aiMessage.sources || [],
+                    serverId: aiMessage._id,
+                  }),
                 },
               })
             );
-            loadChats();
-          },
-
-          // Error chunk from server
-          onError: ({ error }) => {
-            throw new Error(error || "Streaming failed");
+            })();
           },
         },
-        // 4. Pass AbortController signal → fetch will throw AbortError on Stop
         controller.signal
       );
+
+      await (finishing ?? drainTyper());
+
+      // Stream ended without a "done" event (e.g. connection dropped)
+      if (isCurrent()) {
+        const message = store.getState().chat.messages.find((m) => m.id === assistantId);
+        if (message && message.status !== "done") {
+          dispatch(
+            updateMessage({
+              id: assistantId,
+              changes: message.content
+                ? { status: "done" }
+                : { status: "error", error: "The connection closed before an answer arrived." },
+            })
+          );
+        }
+      }
     } catch (error) {
-      // AbortError just means the user hit Stop — leave partial content visible
-      if (error.name !== "AbortError") {
-        console.error("Error sending message:", error);
+      if (error.name === "AbortError") {
+        // user pressed Stop or switched thread
+        if (typerRef.current.id === assistantId) clearTyper();
+        return;
+      }
+      if (isCurrent()) clearTyper();
+
+      if (error.status === 401) {
+        dispatch(setUser(null));
+        return;
+      }
+      if (isCurrent()) {
         dispatch(
-          updateMessageById({
-            id: assistantMessageId,
-            changes: {
-              content:
-                error?.message ||
-                "Sorry, I encountered an error communicating with the server.",
-              sources: [],
-            },
+          updateMessage({
+            id: assistantId,
+            changes: { status: "error", error: error.message || "Something went wrong. Please try again." },
           })
         );
       }
     } finally {
-      abortControllerRef.current = null;
-      dispatch(setStreamingMessageId(null));
-      dispatch(setIsLoading(false));
+      if (activeController === controller) activeController = null;
+      if (store.getState().chat.streamingMessageId === assistantId) dispatch(setStreaming(null));
     }
   };
 
-  // ── Sidebar collapsed toggle wrapper ───────────────────────────────────────
-  const setSidebarCollapsedWrapper = (val) => {
-    dispatch(
-      setSidebarCollapsedAction(
-        typeof val === "function" ? val(sidebarCollapsed) : val
-      )
-    );
+  // Re-ask a question whose answer failed.
+  const handleRetry = (assistantId) => {
+    const { messages } = store.getState().chat;
+    const index = messages.findIndex((m) => m.id === assistantId);
+    const question = messages[index - 1];
+    if (!question || question.role !== "user") return;
+    dispatch(removeMessages([question.id, assistantId]));
+    handleSend(question.content);
   };
 
   return {
-    sidebarCollapsed,
-    setSidebarCollapsed: setSidebarCollapsedWrapper,
-    isLoading,
-    streamingMessageId,
-    messages,
-    currentChatId,
-    selectedChat,
-    chats,
+    ...chatState,
+    loadChats,
+    loadThread,
+    resetThread,
+    openChat,
+    newThread,
     handleDeleteChat,
-    handleSelectChat,
-    handleNewChat,
     handleSend,
-    handleStop, // ← "Stop generating" action
+    handleStop,
+    handleRetry,
+    setSidebarCollapsed: (value) => dispatch(setSidebarCollapsed(value)),
+    setMobileSidebarOpen: (value) => dispatch(setMobileSidebarOpen(value)),
   };
 }

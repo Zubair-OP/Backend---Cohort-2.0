@@ -1,7 +1,11 @@
 import { ChatGoogleGenerativeAI } from "@langchain/google-genai";
 import { HumanMessage, SystemMessage, AIMessage, ToolMessage, tool } from "langchain";
 import * as z from "zod";
-import { internetSearch, isInternetSearchAvailable } from "./internet.services.js";
+import {
+  internetSearch,
+  formatSearchResults,
+  isInternetSearchAvailable,
+} from "./internet.services.js";
 
 const GOOGLE_API_KEY = process.env.GOOGLE_API_KEY?.trim();
 const GEMINI_MODEL = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
@@ -30,7 +34,7 @@ let geminiModel;
 let geminiModelWithTools;
 
 const searchTool = tool(
-  ({ query }) => internetSearch({ query }),
+  async ({ query }) => formatSearchResults(await internetSearch({ query })),
   {
     name: "internet_search",
     description: "Search the internet for up-to-date information.",
@@ -81,23 +85,41 @@ function buildSystemPrompt() {
     `Today is ${new Date().toDateString()}. You are a helpful assistant. ` +
       "Give accurate and concise answers with reasoning. " +
       "For acronym questions, give the full form first, then one short explanation. " +
+      "Format answers in clean Markdown (short paragraphs, lists, tables or code blocks where useful). " +
+      "When you use search results, cite them inline as [1], [2] matching the result numbers. " +
       searchNote
   );
 }
 
-async function runToolCalls(toolCalls, appendToContext) {
+// Executes the model's search tool calls, appends results to the context and
+// collects unique sources (numbered across all calls) for the UI.
+async function runToolCalls(toolCalls, appendToContext, sources = []) {
   for (const call of toolCalls) {
     if (call.name !== "internet_search") continue;
 
     let output;
     try {
-      output = await internetSearch({ query: call.args.query });
+      const results = await internetSearch({ query: call.args.query });
+      const numbered = [];
+
+      for (const result of results) {
+        let index = sources.findIndex((s) => s.url === result.url);
+        if (index === -1) {
+          sources.push({ title: result.title, url: result.url });
+          index = sources.length - 1;
+        }
+        numbered.push(`[${index + 1}] Title: ${result.title}\nURL: ${result.url}\nContent: ${result.content}`);
+      }
+
+      output = numbered.join("\n\n") || "No results found.";
     } catch (error) {
       output = `Internet search failed: ${error.message}`;
     }
 
     appendToContext(new ToolMessage({ tool_call_id: call.id, content: output }));
   }
+
+  return sources;
 }
 
 function extractText(result) {
@@ -175,12 +197,12 @@ class ThinkingFilter {
   }
 }
 
-async function invokeWithTools(context) {
+async function invokeWithTools(context, sources) {
   let result = await getModelWithTools().invoke(context);
 
   if (result.tool_calls?.length) {
     context.push(result);
-    await runToolCalls(result.tool_calls, (message) => context.push(message));
+    await runToolCalls(result.tool_calls, (message) => context.push(message), sources);
     result = await getModelWithTools().invoke(context);
   }
 
@@ -188,36 +210,46 @@ async function invokeWithTools(context) {
 }
 
 export async function generateResponse(messages) {
+  const sources = [];
   try {
     const context = [buildSystemPrompt(), ...buildChatContext(messages)];
-    return stripThinkingTags(await invokeWithTools(context));
+    const text = stripThinkingTags(await invokeWithTools(context, sources));
+    return { text, sources };
   } catch (error) {
     throw wrapAiError(error, `Failed to generate response with ${GEMINI_MODEL}`);
   }
 }
 
-export async function streamResponse(messages, { onToken, onThinking } = {}) {
+/**
+ * Streams a reply token by token.
+ * Returns { text, sources, aborted } — when `signal` aborts (client left),
+ * the partial text generated so far is returned instead of throwing.
+ */
+export async function streamResponse(messages, { onToken, onThinking, onSearch, onSources, signal } = {}) {
   let fullText = "";
+  const sources = [];
   const filter = new ThinkingFilter();
   let thinkingNotified = false;
 
   const emit = async (text) => {
-    if (!text) return;
+    if (!text || signal?.aborted) return;
     fullText += text;
     await onToken?.(text);
   };
 
-  const streamUntilToolCall = async (context) => {
-    const stream = await getModelWithTools().stream(context);
-    const collectedToolCalls = [];
+  const streamRound = async (model, context) => {
+    // The signal is not passed to the SDK: aborting its fetch raises an
+    // uncatchable rejection inside @google/generative-ai. Breaking out of the
+    // loop stops reading instead.
+    const stream = await model.stream(context);
+    let aggregate = null;
 
     for await (const chunk of stream) {
-      collectedToolCalls.push(...(chunk.tool_calls ?? []));
-      const chunkText = typeof chunk.content === "string" ? chunk.content : "";
+      if (signal?.aborted) break;
+      aggregate = aggregate ? aggregate.concat(chunk) : chunk;
 
-      await emit(filter.push(chunkText));
+      await emit(filter.push(extractText(chunk)));
 
-      // Notify once when the model enters the thinking/reasoning phase
       if (!thinkingNotified && filter.isThinking) {
         thinkingNotified = true;
         onThinking?.();
@@ -225,22 +257,31 @@ export async function streamResponse(messages, { onToken, onThinking } = {}) {
     }
 
     await emit(filter.flush());
-    return collectedToolCalls;
+    return aggregate;
   };
 
   try {
     const context = [buildSystemPrompt(), ...buildChatContext(messages)];
 
-    const firstRoundToolCalls = await streamUntilToolCall(context);
+    const firstRound = await streamRound(getModelWithTools(), context);
+    const toolCalls = firstRound?.tool_calls?.filter((call) => call.name) ?? [];
 
-    if (firstRoundToolCalls.length > 0) {
-      context.push(new AIMessage({ content: "", tool_calls: firstRoundToolCalls }));
-      await runToolCalls(firstRoundToolCalls, (message) => context.push(message));
-      await streamUntilToolCall(context);
+    if (toolCalls.length > 0 && !signal?.aborted) {
+      onSearch?.(toolCalls.map((call) => call.args?.query).filter(Boolean));
+      // Push the model's own message back: Gemini requires the original
+      // thought signatures on its function-call parts in the next request.
+      context.push(firstRound);
+      await runToolCalls(toolCalls, (message) => context.push(message), sources);
+      if (sources.length) onSources?.(sources);
+      // Second round answers from the results; no further tool calls needed.
+      await streamRound(getModelWithTools(), context);
     }
 
-    return stripThinkingTags(fullText) || "I could not generate a response right now.";
+    return { text: stripThinkingTags(fullText), sources, aborted: Boolean(signal?.aborted) };
   } catch (error) {
+    if (signal?.aborted) {
+      return { text: stripThinkingTags(fullText), sources, aborted: true };
+    }
     throw wrapAiError(error, `Failed to stream response with ${GEMINI_MODEL}`);
   }
 }

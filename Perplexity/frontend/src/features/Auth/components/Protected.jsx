@@ -1,38 +1,37 @@
-import { useSelector } from "react-redux"
-import { Navigate } from "react-router"
+import { useSelector } from "react-redux";
+import { Navigate, useLocation } from "react-router";
+import { LogoMark } from "../../../components/Logo";
 
-const LoadingSkeleton = () => (
-  <div className="flex h-screen w-screen bg-surface-0 items-center justify-center">
-    <div className="flex flex-col items-center gap-4 animate-fade-in">
-      <div className="w-10 h-10 rounded-xl bg-surface-3 border border-border flex items-center justify-center">
-        <div className="w-4 h-4 rounded-full bg-accent/30 animate-pulse-soft" />
-      </div>
-      <div className="flex gap-1">
-        {[0, 150, 300].map((delay) => (
-          <span
-            key={delay}
-            className="w-1.5 h-1.5 rounded-full bg-accent animate-typing-dot"
-            style={{ animationDelay: `${delay}ms` }}
-          />
-        ))}
-      </div>
+export const BootScreen = () => (
+  <div className="flex h-dvh w-full items-center justify-center bg-canvas">
+    <div className="flex flex-col items-center gap-4 animate-fade">
+      <span className="grid place-items-center w-11 h-11 rounded-xl bg-amber-wash border border-amber-line text-amber">
+        <LogoMark className="w-6 h-6 animate-[spin_3s_linear_infinite]" />
+      </span>
+      <span className="text-xs tracking-wide shimmer-text">Loading your workspace</span>
     </div>
   </div>
-)
+);
 
+// Only signed-in users; others are sent to /login and returned afterwards.
 const Protected = ({ children }) => {
-  const user = useSelector((state) => state.auth.user)
-  const loading = useSelector((state) => state.auth.loading)
+  const { user, loading } = useSelector((state) => state.auth);
+  const location = useLocation();
 
-  if (loading) {
-    return <LoadingSkeleton />
-  }
+  if (loading) return <BootScreen />;
+  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
 
-  if (!user) {
-    return <Navigate to="/login" />
-  }
+  return children;
+};
 
-  return children
-}
+// Only signed-out users (login/register); signed-in users go to the app.
+export const GuestOnly = ({ children }) => {
+  const { user, loading } = useSelector((state) => state.auth);
 
-export default Protected
+  if (loading) return <BootScreen />;
+  if (user) return <Navigate to="/" replace />;
+
+  return children;
+};
+
+export default Protected;

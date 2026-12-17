@@ -5,6 +5,12 @@ import http from 'http';
 import { initSocket } from './src/sockets/server.socket.js';
 
 
+// Last line of defence: log stray async errors (e.g. from SDK internals)
+// instead of letting one request take the whole server down.
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled rejection:', reason?.message || reason);
+});
+
 const httpserver = http.createServer(app);
 initSocket(httpserver)
 

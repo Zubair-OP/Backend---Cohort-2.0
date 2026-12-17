@@ -1,19 +1,23 @@
-import AppRoutes from "./App.routes"
-import { RouterProvider } from "react-router"
-import { useAuth } from "./features/Auth/hooks/useAuth"
-import { useEffect } from "react"
+import { useEffect } from "react";
+import { RouterProvider } from "react-router";
+import AppRoutes from "./App.routes";
+import { useAuth } from "./features/Auth/hooks/useAuth";
+import Toaster from "./components/Toaster";
 
 function App() {
-
-  const { fetchCurrentUser } = useAuth()
+  const { fetchCurrentUser } = useAuth();
 
   useEffect(() => {
-    fetchCurrentUser()
-  }, [])
+    fetchCurrentUser();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
-       <RouterProvider router={AppRoutes} />
-  )
+    <>
+      <RouterProvider router={AppRoutes} />
+      <Toaster />
+    </>
+  );
 }
 
-export default App
+export default App;

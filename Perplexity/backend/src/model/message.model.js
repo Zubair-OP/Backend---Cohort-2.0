@@ -16,9 +16,21 @@ const messageSchema = new mongoose.Schema(
             enum: [ 'user', 'ai' ],
             required: true,
         },
+        sources: {
+            type: [
+                {
+                    _id: false,
+                    title: { type: String, trim: true },
+                    url: { type: String, trim: true },
+                },
+            ],
+            default: undefined,
+        },
     },
     { timestamps: true }
 );
+
+messageSchema.index({ chat: 1, createdAt: 1 });
 
 const messageModel = mongoose.model('Message', messageSchema);
 

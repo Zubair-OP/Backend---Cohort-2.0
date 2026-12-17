@@ -1,27 +1,57 @@
-import { createSlice } from '@reduxjs/toolkit';
+import { createSlice } from "@reduxjs/toolkit";
 
 const initialState = {
-  sidebarCollapsed: false,
-  isLoading: false,
-  streamingMessageId: null,
-  messages: [],
+  sidebarCollapsed: false, // desktop rail
+  mobileSidebarOpen: false, // mobile drawer
+  chats: [],
+  chatsLoaded: false,
   currentChatId: null,
-  selectedChat: null,
-  chats: []
+  messages: [],
+  threadLoading: false,
+  isStreaming: false,
+  streamingMessageId: null,
 };
 
+// Server messages use role "ai" and _id; the UI uses "assistant" and id.
+export function normalizeMessage(message) {
+  return {
+    id: message._id || message.id,
+    role: message.role === "user" ? "user" : "assistant",
+    content: message.content || "",
+    sources: message.sources || [],
+    status: "done",
+    createdAt: message.createdAt,
+  };
+}
+
 export const chatSlice = createSlice({
-  name: 'chat',
+  name: "chat",
   initialState,
   reducers: {
     setSidebarCollapsed: (state, action) => {
       state.sidebarCollapsed = action.payload;
     },
-    setIsLoading: (state, action) => {
-      state.isLoading = action.payload;
+    setMobileSidebarOpen: (state, action) => {
+      state.mobileSidebarOpen = action.payload;
     },
-    setStreamingMessageId: (state, action) => {
-      state.streamingMessageId = action.payload;
+    setChats: (state, action) => {
+      state.chats = action.payload;
+      state.chatsLoaded = true;
+    },
+    upsertChat: (state, action) => {
+      const chat = action.payload;
+      const rest = state.chats.filter((c) => c._id !== chat._id);
+      const existing = state.chats.find((c) => c._id === chat._id);
+      state.chats = [{ ...existing, ...chat, updatedAt: new Date().toISOString() }, ...rest];
+    },
+    removeChat: (state, action) => {
+      state.chats = state.chats.filter((chat) => chat._id !== action.payload);
+    },
+    setCurrentChatId: (state, action) => {
+      state.currentChatId = action.payload;
+    },
+    setThreadLoading: (state, action) => {
+      state.threadLoading = action.payload;
     },
     setMessages: (state, action) => {
       state.messages = action.payload;
@@ -29,39 +59,46 @@ export const chatSlice = createSlice({
     addMessage: (state, action) => {
       state.messages.push(action.payload);
     },
-    updateMessageById: (state, action) => {
+    updateMessage: (state, action) => {
       const { id, changes } = action.payload;
       const message = state.messages.find((item) => item.id === id);
+      if (message) Object.assign(message, changes);
+    },
+    appendToMessage: (state, action) => {
+      const { id, text } = action.payload;
+      const message = state.messages.find((item) => item.id === id);
       if (message) {
-        Object.assign(message, changes);
+        message.content += text;
+        message.status = "writing";
       }
     },
-    setCurrentChatId: (state, action) => {
-      state.currentChatId = action.payload;
+    removeMessages: (state, action) => {
+      const ids = new Set(action.payload);
+      state.messages = state.messages.filter((m) => !ids.has(m.id));
     },
-    setSelectedChat: (state, action) => {
-      state.selectedChat = action.payload;
+    setStreaming: (state, action) => {
+      state.isStreaming = Boolean(action.payload);
+      state.streamingMessageId = action.payload || null;
     },
-    setChats: (state, action) => {
-      state.chats = action.payload;
-    },
-    deleteChatById: (state, action) => {
-      state.chats = state.chats.filter((chat) => chat._id !== action.payload);
-    }
-  }
+    resetChat: () => initialState,
+  },
 });
 
-export const { 
-  setSidebarCollapsed, 
-  setIsLoading, 
-  setStreamingMessageId,
-  setMessages, 
-  addMessage, 
-  updateMessageById,
-  setCurrentChatId, 
-  setSelectedChat, 
+export const {
+  setSidebarCollapsed,
+  setMobileSidebarOpen,
   setChats,
-  deleteChatById
+  upsertChat,
+  removeChat,
+  setCurrentChatId,
+  setThreadLoading,
+  setMessages,
+  addMessage,
+  updateMessage,
+  appendToMessage,
+  removeMessages,
+  setStreaming,
+  resetChat,
 } = chatSlice.actions;
 
 export default chatSlice.reducer;

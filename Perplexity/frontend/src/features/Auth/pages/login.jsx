@@ -1,87 +1,79 @@
-import { useState } from 'react'
-import { Link, useNavigate } from 'react-router'
-import { useAuth } from '../hooks/useAuth'
-import { useSelector } from 'react-redux'
-import './auth.css'
+import { useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
+import { useAuth } from "../hooks/useAuth";
+import AuthLayout, { Field, FormError, SubmitButton } from "../components/AuthLayout";
 
 const Login = () => {
-  const [formData, setFormData] = useState({ email: '', password: '' })
-  const { handleLogin } = useAuth()
-  const { error, loading } = useSelector((state) => state.auth)
-  const navigate = useNavigate()
+  const [formData, setFormData] = useState({ email: "", password: "" });
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState(null);
+  const { handleLogin } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
 
   const handleChange = (event) => {
-    const { name, value } = event.target
-    setFormData((prev) => ({ ...prev, [name]: value }))
-  }
+    const { name, value } = event.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
+    if (error) setError(null);
+  };
 
   const handleSubmit = async (event) => {
-    event.preventDefault()
-    const result = await handleLogin(formData.email, formData.password)
+    event.preventDefault();
+    setSubmitting(true);
+    const result = await handleLogin(formData.email, formData.password);
+    setSubmitting(false);
+
     if (result.success) {
-      setFormData({ email: '', password: '' })
-      navigate('/')
+      navigate(location.state?.from || "/", { replace: true });
+    } else {
+      setError(result.error);
     }
-  }
+  };
 
   return (
-    <section className="auth-page">
-      <div className="auth-card">
-        <div className="auth-logo">P</div>
-        <h1 className="auth-title">Welcome back</h1>
-        <p className="auth-subtitle">Sign in to continue researching</p>
+    <AuthLayout
+      title="Welcome back"
+      subtitle="Sign in to pick up your threads where you left off."
+      footer={
+        <>
+          New here?{" "}
+          <Link to="/register" className="font-medium text-ink underline decoration-line-strong underline-offset-4 hover:decoration-amber">
+            Create an account
+          </Link>
+        </>
+      }
+    >
+      <form className="space-y-5" onSubmit={handleSubmit} noValidate={false}>
+        <Field
+          id="login-email"
+          label="Email"
+          type="email"
+          name="email"
+          value={formData.email}
+          onChange={handleChange}
+          placeholder="you@example.com"
+          autoComplete="email"
+          required
+          autoFocus
+        />
+        <Field
+          id="login-password"
+          label="Password"
+          type="password"
+          name="password"
+          value={formData.password}
+          onChange={handleChange}
+          placeholder="Your password"
+          autoComplete="current-password"
+          required
+        />
+        <FormError message={error} />
+        <SubmitButton loading={submitting} loadingText="Signing in">
+          Sign in
+        </SubmitButton>
+      </form>
+    </AuthLayout>
+  );
+};
 
-        <form className="auth-form" onSubmit={handleSubmit}>
-          <div className="auth-field">
-            <label className="auth-label" htmlFor="login-email">Email</label>
-            <input
-              id="login-email"
-              className="auth-input"
-              type="email"
-              name="email"
-              value={formData.email}
-              onChange={handleChange}
-              placeholder="you@example.com"
-              required
-              autoComplete="email"
-            />
-          </div>
-
-          <div className="auth-field">
-            <label className="auth-label" htmlFor="login-password">Password</label>
-            <input
-              id="login-password"
-              className="auth-input"
-              type="password"
-              name="password"
-              value={formData.password}
-              onChange={handleChange}
-              placeholder="Enter your password"
-              required
-              autoComplete="current-password"
-            />
-          </div>
-
-          {error && <p className="auth-error" role="alert">{error}</p>}
-
-          <button className="auth-button" type="submit" disabled={loading}>
-            {loading ? (
-              <span className="flex items-center justify-center gap-2">
-                <span className="w-4 h-4 border-2 border-surface-0/30 border-t-surface-0 rounded-full animate-spin" />
-                Signing in...
-              </span>
-            ) : (
-              "Sign in"
-            )}
-          </button>
-        </form>
-
-        <p className="auth-footer">
-          New here? <Link to="/register">Create an account</Link>
-        </p>
-      </div>
-    </section>
-  )
-}
-
-export default Login
+export default Login;

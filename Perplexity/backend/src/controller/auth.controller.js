@@ -1,6 +1,13 @@
 import userModel from "../model/user.model.js";
 import jwt from 'jsonwebtoken';
 
+function signToken(user) {
+    return jwt.sign({
+        id: user._id,
+        username: user.username,
+    }, process.env.JWT_SECRET, { expiresIn: '1d' });
+}
+
 function getCookieOptions() {
     const isProduction = process.env.NODE_ENV === 'production';
 
@@ -37,6 +44,9 @@ export const register = async (req, res) => {
             email: normalizedEmail,
             password
         });
+
+        // Sign the user in right away so they land in the app after registering
+        res.cookie('token', signToken(user), getCookieOptions());
 
         res.status(201).json({
             success: true,
@@ -77,12 +87,7 @@ export const login = async (req, res) => {
             });
         }
 
-        const token = jwt.sign({
-            id: user._id,
-            username: user.username,
-        }, process.env.JWT_SECRET, { expiresIn: '1d' });
-
-        res.cookie('token', token, getCookieOptions());
+        res.cookie('token', signToken(user), getCookieOptions());
 
         res.status(200).json({
             success: true,
@@ -133,7 +138,8 @@ export const getme = async (req, res) => {
 }
 
 export const logout = async (req, res) => {
-    res.clearCookie('token', getCookieOptions());
+    const { maxAge, ...clearOptions } = getCookieOptions();
+    res.clearCookie('token', clearOptions);
     res.status(200).json({
         success: true,
         message: 'Logout successful'

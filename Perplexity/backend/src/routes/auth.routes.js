@@ -11,6 +11,7 @@ import { authMiddleware } from "../middleware/auth.middleware.js";
 router.post("/register", registerValidator, handleValidationErrors, register);
 router.post("/login", loginValidator, handleValidationErrors, login);
 router.get("/get-me", authMiddleware, getme);
-router.post("/logout", authMiddleware, logout);
+// No auth required: an expired session must still be able to clear its cookie
+router.post("/logout", logout);
 
 export default router;

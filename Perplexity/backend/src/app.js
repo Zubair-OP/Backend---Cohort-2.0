@@ -1,5 +1,10 @@
 import express from "express";
 const app = express();
+
+// Behind a hosting proxy (Render, Railway...) so req.ip / secure cookies use the real client
+if (process.env.NODE_ENV === "production") {
+  app.set("trust proxy", 1);
+}
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import morgan from "morgan";
@@ -16,7 +21,8 @@ app.use(
         styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
         fontSrc: ["'self'", "https://fonts.gstatic.com"],
         imgSrc: ["'self'", "data:", "https:"],
-        connectSrc: ["'self'"],
+        connectSrc: ["'self'", "wss:", "ws:"],
+        mediaSrc: ["'self'", "blob:"],
       },
     },
     crossOriginEmbedderPolicy: false,
@@ -29,7 +35,7 @@ app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 app.use(cookieParser());
 
 // Static files
-app.use(express.static("public"));
+app.use(express.static("public", { maxAge: "1h", index: false }));
 
 // CORS
 const allowedOrigins = process.env.FRONTEND_URL
@@ -69,6 +75,7 @@ app.use((req, res) => {
   if (req.path.startsWith("/api")) {
     return res.status(404).json({ success: false, message: "Not found" });
   }
+  res.setHeader("Cache-Control", "no-cache");
   res.sendFile(path.resolve("public", "index.html"));
 });
 
