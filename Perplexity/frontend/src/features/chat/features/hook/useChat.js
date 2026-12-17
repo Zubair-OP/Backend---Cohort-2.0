@@ -21,6 +21,54 @@ import {
 import { setUser } from "../../../Auth/auth.slice";
 import { toast } from "../../../../lib/toast";
 
+// Client-side reconnects when the request can't reach the server at all.
+const MAX_CONNECT_TRIES = 5;
+const CONNECT_DELAYS_MS = [1000, 2000, 4000, 6000];
+const OFFLINE_WAIT_MS = 60000;
+
+function abortableDelay(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        reject(new DOMException("Aborted", "AbortError"));
+      },
+      { once: true }
+    );
+  });
+}
+
+// Resolves when the browser is back online (true) or after `ms` (false).
+function waitForOnline(ms, signal) {
+  if (navigator.onLine) return Promise.resolve(true);
+  return new Promise((resolve, reject) => {
+    const done = (value) => {
+      clearTimeout(timer);
+      window.removeEventListener("online", onOnline);
+      resolve(value);
+    };
+    const onOnline = () => done(true);
+    const timer = setTimeout(() => done(false), ms);
+    window.addEventListener("online", onOnline);
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        window.removeEventListener("online", onOnline);
+        reject(new DOMException("Aborted", "AbortError"));
+      },
+      { once: true }
+    );
+  });
+}
+
+// The request never reached the app (offline, DNS, server waking up / restarting).
+function isConnectionFailure(error) {
+  return error instanceof TypeError || [502, 503, 504].includes(error?.status);
+}
+
 // One in-flight answer at a time across the app.
 let activeController = null;
 let threadRequestId = 0;
@@ -208,59 +256,99 @@ export function useChat() {
     clearTyper();
     typerRef.current.id = assistantId;
 
+    let started = false; // the server accepted the question
+    const setAnswer = (changes) => dispatch(updateMessage({ id: assistantId, changes }));
+
+    const handlers = {
+      onStart: ({ chat, isNew }) => {
+        started = true;
+        if (!chat?._id || !isCurrent()) return;
+        setAnswer({ status: "pending", retry: null });
+        dispatch(upsertChat({ _id: chat._id, title: chat.title }));
+        if (isNew) {
+          // Set the id first so the route change doesn't reload the thread.
+          dispatch(setCurrentChatId(chat._id));
+          navigate(`/c/${chat._id}`, { replace: true });
+        }
+      },
+      onSearching: ({ queries }) => {
+        if (!isCurrent()) return;
+        setAnswer({ status: "searching", queries: queries ?? [], retry: null });
+      },
+      onSources: ({ sources }) => {
+        if (!isCurrent()) return;
+        setAnswer({ sources: sources ?? [], status: "reading" });
+      },
+      onThinking: () => {
+        if (!isCurrent()) return;
+        setAnswer({ status: "thinking" });
+      },
+      // The server is retrying or switching model: show it, and rewind any
+      // text from the failed try.
+      onRetrying: ({ attempt, reason, switching, resetTo = 0 }) => {
+        if (!isCurrent()) return;
+        const typer = typerRef.current;
+        const message = store.getState().chat.messages.find((m) => m.id === assistantId);
+        const shown = (message?.content ?? "") + typer.pending;
+        clearTyper();
+        typer.id = assistantId;
+        setAnswer({
+          content: shown.slice(0, resetTo),
+          status: "retrying",
+          retry: { attempt, reason, switching },
+        });
+      },
+      onChunk: (token) => {
+        if (!isCurrent()) return;
+        typeText(assistantId, token);
+      },
+      onDone: ({ chat, aiMessage }) => {
+        finishing = (async () => {
+          await drainTyper();
+          if (!isCurrent()) return;
+          if (chat?._id) dispatch(upsertChat({ _id: chat._id, title: chat.title }));
+          setAnswer({
+            status: "done",
+            retry: null,
+            ...(aiMessage && {
+              content: aiMessage.content,
+              sources: aiMessage.sources || [],
+              serverId: aiMessage._id,
+            }),
+          });
+        })();
+      },
+    };
+
     try {
-      await streamMessage(
-        text,
-        chatIdAtSend,
-        {
-          onStart: ({ chat, isNew }) => {
-            if (!chat?._id || !isCurrent()) return;
-            dispatch(upsertChat({ _id: chat._id, title: chat.title }));
-            if (isNew) {
-              // Set the id first so the route change doesn't reload the thread.
-              dispatch(setCurrentChatId(chat._id));
-              navigate(`/c/${chat._id}`, { replace: true });
+      // Retry quietly while the server can't be reached; once it has the
+      // question, never resend it (that would duplicate the turn).
+      for (let tryNumber = 1; ; tryNumber++) {
+        try {
+          await streamMessage(text, chatIdAtSend, handlers, controller.signal);
+          break;
+        } catch (error) {
+          if (error.name === "AbortError" || started || !isConnectionFailure(error)) throw error;
+          if (tryNumber >= MAX_CONNECT_TRIES) {
+            throw Object.assign(new Error("Couldn't reach the server. Check your connection and try again."), {
+              kind: navigator.onLine ? "network" : "offline",
+            });
+          }
+
+          if (!navigator.onLine) {
+            setAnswer({ status: "offline", retry: null });
+            const back = await waitForOnline(OFFLINE_WAIT_MS, controller.signal);
+            if (!back) {
+              throw Object.assign(new Error("You're offline. Reconnect to the internet and try again."), {
+                kind: "offline",
+              });
             }
-          },
-          onSearching: ({ queries }) => {
-            if (!isCurrent()) return;
-            dispatch(updateMessage({ id: assistantId, changes: { status: "searching", queries: queries ?? [] } }));
-          },
-          onSources: ({ sources }) => {
-            if (!isCurrent()) return;
-            dispatch(updateMessage({ id: assistantId, changes: { sources: sources ?? [], status: "reading" } }));
-          },
-          onThinking: () => {
-            if (!isCurrent()) return;
-            dispatch(updateMessage({ id: assistantId, changes: { status: "thinking" } }));
-          },
-          onChunk: (token) => {
-            if (!isCurrent()) return;
-            typeText(assistantId, token);
-          },
-          onDone: ({ chat, aiMessage }) => {
-            finishing = (async () => {
-            await drainTyper();
-            if (!isCurrent()) return;
-            if (chat?._id) dispatch(upsertChat({ _id: chat._id, title: chat.title }));
-            dispatch(
-              updateMessage({
-                id: assistantId,
-                changes: {
-                  status: "done",
-                  ...(aiMessage && {
-                    content: aiMessage.content,
-                    sources: aiMessage.sources || [],
-                    serverId: aiMessage._id,
-                  }),
-                },
-              })
-            );
-            })();
-          },
-        },
-        controller.signal
-      );
+          } else {
+            setAnswer({ status: "reconnecting", retry: { attempt: tryNumber + 1, max: MAX_CONNECT_TRIES } });
+            await abortableDelay(CONNECT_DELAYS_MS[tryNumber - 1] ?? 6000, controller.signal);
+          }
+        }
+      }
 
       await (finishing ?? drainTyper());
 
@@ -268,13 +356,14 @@ export function useChat() {
       if (isCurrent()) {
         const message = store.getState().chat.messages.find((m) => m.id === assistantId);
         if (message && message.status !== "done") {
-          dispatch(
-            updateMessage({
-              id: assistantId,
-              changes: message.content
-                ? { status: "done" }
-                : { status: "error", error: "The connection closed before an answer arrived." },
-            })
+          setAnswer(
+            message.content
+              ? { status: "done", retry: null }
+              : {
+                  status: "error",
+                  kind: "network",
+                  error: "The connection closed before an answer arrived. Please try again.",
+                }
           );
         }
       }
@@ -284,19 +373,23 @@ export function useChat() {
         if (typerRef.current.id === assistantId) clearTyper();
         return;
       }
-      if (isCurrent()) clearTyper();
 
       if (error.status === 401) {
         dispatch(setUser(null));
         return;
       }
       if (isCurrent()) {
-        dispatch(
-          updateMessage({
-            id: assistantId,
-            changes: { status: "error", error: error.message || "Something went wrong. Please try again." },
-          })
-        );
+        // Keep whatever was already shown; explain what went wrong below it.
+        flushTyper();
+        const lostMidAnswer = started && isConnectionFailure(error);
+        setAnswer({
+          status: "error",
+          retry: null,
+          kind: error.kind || (lostMidAnswer ? "network" : "unknown"),
+          error: lostMidAnswer
+            ? "The connection dropped before the answer finished. Please try again."
+            : error.message || "Something went wrong. Please try again.",
+        });
       }
     } finally {
       if (activeController === controller) activeController = null;

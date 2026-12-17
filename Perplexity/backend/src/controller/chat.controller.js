@@ -23,8 +23,10 @@ function fallbackTitle(message) {
  */
 async function refineChatTitle(chat, message) {
   try {
-    const aiTitle = (await generateChatTitle(message))?.trim().replace(/^["']|["']$/g, "");
-    if (aiTitle) {
+    const aiTitle = (await generateChatTitle(message))?.trim().replace(/^["'*#\s]+|["'*.\s]+$/g, "");
+    // Keep only short, title-like answers (models sometimes reply with a sentence)
+    const looksLikeTitle = aiTitle && aiTitle.split(/\s+/).length <= 7 && !/\b(I|I'm|I’m|cannot|can't|sorry)\b/i.test(aiTitle);
+    if (looksLikeTitle) {
       const title = aiTitle.slice(0, 80);
       await chatModel.updateOne({ _id: chat._id }, { title });
       return title;
@@ -91,7 +93,8 @@ export async function HandleChat(req, res) {
     console.error("HandleChat error:", error?.message || error);
     return res.status(error?.status || 500).json({
       success: false,
-      message: "Failed to process chat request",
+      message: error?.kind ? error.message : "Failed to process chat request",
+      kind: error?.kind,
     });
   }
 }
@@ -119,6 +122,7 @@ export async function HandleChatStream(req, res) {
   let chat = null;
   let isNew = false;
   let userMessage = null;
+  let heartbeat = null;
 
   try {
     const { message, chat: chatId } = req.body;
@@ -134,6 +138,12 @@ export async function HandleChatStream(req, res) {
     res.setHeader("X-Accel-Buffering", "no");
     res.flushHeaders?.();
     res.socket?.setNoDelay?.(true);
+
+    // Comment lines keep proxies (Render, Nginx) from closing a quiet stream
+    // while the AI is retrying or searching.
+    heartbeat = setInterval(() => {
+      if (!res.writableEnded) res.write(": ping\n\n");
+    }, 15000);
 
     const activeChatId = chat._id;
     const titlePromise = isNew ? refineChatTitle(chat, message) : Promise.resolve(chat.title);
@@ -162,6 +172,9 @@ export async function HandleChatStream(req, res) {
       },
       onSources(found) {
         writeSseEvent(res, "sources", { sources: found });
+      },
+      onRetry(info) {
+        writeSseEvent(res, "retrying", info);
       },
     });
 
@@ -199,9 +212,16 @@ export async function HandleChatStream(req, res) {
     }
 
     if (!res.writableEnded) {
-      res.write(`data: ${JSON.stringify({ error: "Something went wrong while generating the response. Please try again." })}\n\n`);
+      res.write(
+        `data: ${JSON.stringify({
+          error: error?.kind ? error.message : "Something went wrong while generating the answer. Please try again.",
+          kind: error?.kind || "unknown",
+        })}\n\n`
+      );
       res.end();
     }
+  } finally {
+    clearInterval(heartbeat);
   }
 }
 

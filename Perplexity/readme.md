@@ -72,6 +72,8 @@ This project focuses on a conversational experience where users can sign in, sta
 - Select old chats from sidebar
 - Delete chats
 - Stream assistant replies
+- Automatic retries and model fallback (Gemini 2.5 Flash → Gemini Flash-Lite → Groq) when the AI is busy or out of quota
+- Reconnects on its own when the server or internet drops for a moment
 - Stop generation mid-response
 - Show sources when available
 

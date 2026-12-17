@@ -14,6 +14,7 @@ const API = axios.create({
  *   searching { queries }          the model is searching the web
  *   sources   { sources }          results it will cite
  *   thinking  {}                   reasoning phase
+ *   retrying  { attempt, reason, switching, resetTo }  AI retry / backup model
  *   (data)    { text }             a chunk of the answer
  *   (data)    { error }            generation failed
  *   done      { chat, aiMessage }  saved message
@@ -45,6 +46,7 @@ export const streamMessage = async (message, chatId, handlers = {}, signal = nul
     }
     const error = new Error(errorMessage);
     error.status = response.status;
+    if (response.status === 429) error.kind = "rate";
     throw error;
   }
 
@@ -81,10 +83,12 @@ export const streamMessage = async (message, chatId, handlers = {}, signal = nul
         return handlers.onSources?.(payload);
       case "thinking":
         return handlers.onThinking?.(payload);
+      case "retrying":
+        return handlers.onRetrying?.(payload);
       case "done":
         return handlers.onDone?.(payload);
       default:
-        if (payload.error) throw new Error(payload.error);
+        if (payload.error) throw Object.assign(new Error(payload.error), { kind: payload.kind || "unknown" });
         if (payload.text !== undefined) handlers.onChunk?.(payload.text);
     }
   };
