@@ -5,6 +5,7 @@ import { toast } from 'react-toastify';
 import { useProduct } from '../hook/useProduct';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../auth/hook/useAuth';
+import ConnectedApps from '../../integrations/components/ConnectedApps';
 
 const CATEGORIES = ['shirts', 'pants', 'caps', 'hoodies', 'shoes', 'Kameez Shalwar'];
 
@@ -216,6 +217,8 @@ const Dashboard = () => {
             </div>
           </div>
         </section>
+
+        <ConnectedApps />
 
         <div className="flex items-center gap-3">
           <label htmlFor="category-filter" className="text-sm text-text-muted whitespace-nowrap">

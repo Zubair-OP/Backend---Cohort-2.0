@@ -3,6 +3,7 @@ import multer from "multer";
 import {
   createIntegrationProduct,
   deleteIntegrationProduct,
+  disconnectIntegration,
   getIntegrationProduct,
   getIntegrationStatus,
   integrationHealth,
@@ -38,6 +39,7 @@ const uploadImages = (req, res, next) => {
 
 router.use(integrationLimiter, authenticateIntegration);
 router.get("/health", integrationHealth);
+router.delete("/connection", disconnectIntegration);
 router.post("/products", uploadImages, createIntegrationProduct);
 router.patch("/products/:id", uploadImages, updateIntegrationProduct);
 router.get("/products/:id", getIntegrationProduct);

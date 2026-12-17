@@ -12,6 +12,7 @@ const SellerproductDetails = lazy(() => import('./features/product/pages/Sellerp
 const Cart = lazy(() => import('./features/cart/pages/Cart'));
 const Checkout = lazy(() => import('./features/payment/pages/Checkout'));
 const PaymentSuccess = lazy(() => import('./features/payment/pages/PaymentSuccess'));
+const Authorize = lazy(() => import('./features/integrations/pages/Authorize'));
 
 const PageFallback = () => (
   <div className="flex min-h-screen items-center justify-center bg-cream">
@@ -61,6 +62,10 @@ const AppRoutes = createBrowserRouter([
   {
     path: '/checkout',
     element: withSuspense(Checkout)
+  },
+  {
+    path: '/integrations/authorize',
+    element: withSuspense(Authorize)
   },
   {
     path: '/payment-success',

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../hook/useAuth';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import ContinueWithGoogle from '../components/ContinueWithGoogle';
 import { toast } from 'react-toastify';
 import SEO from '../../../../app/components/SEO';
@@ -8,6 +8,10 @@ import SEO from '../../../../app/components/SEO';
 const Login = () => {
     const { handleLogin } = useAuth();
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
+    // Only same-site paths, so a crafted link can't bounce users to another website.
+    const nextParam = searchParams.get('next') || '';
+    const next = nextParam.startsWith('/') && !nextParam.startsWith('//') && !nextParam.startsWith('/\\') ? nextParam : '';
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [errors, setErrors] = useState({});
     const [formError, setFormError] = useState('');
@@ -38,7 +42,9 @@ const Login = () => {
 
             toast.success('Signed in successfully.');
 
-            if (user.role === 'seller') {
+            if (next) {
+                navigate(next);
+            } else if (user.role === 'seller') {
                 navigate('/Dashboard');
             } else {
                 navigate('/');

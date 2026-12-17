@@ -4,6 +4,7 @@ import IntegrationModel from "../models/integration.model.js";
 import {
   generateIntegrationApiKey,
   hashIntegrationApiKey,
+  integrationKeyLookup,
 } from "../services/integrationKey.services.js";
 
 const [, , command, ...args] = process.argv;
@@ -40,6 +41,7 @@ if (!["generate", "regenerate", "activate", "revoke"].includes(command) || !owne
       }
       integration.keyHash = hash;
       integration.keySalt = salt;
+      integration.keyLookup = integrationKeyLookup(apiKey);
       integration.active = true;
       await integration.save();
       console.log("Store this API key securely. It will not be shown again:");

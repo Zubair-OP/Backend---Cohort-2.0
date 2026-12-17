@@ -1,5 +1,5 @@
 import IntegrationModel from "../models/integration.model.js";
-import { verifyIntegrationApiKey } from "../services/integrationKey.services.js";
+import { integrationKeyLookup, verifyIntegrationApiKey } from "../services/integrationKey.services.js";
 import { config } from "../config/config.js";
 
 function unauthorized(res) {
@@ -27,9 +27,14 @@ export async function authenticateIntegration(req, res, next) {
   }
 
   try {
-    const integrations = await IntegrationModel.find({ active: true })
-      .select("+keyHash +keySalt")
-      .limit(25);
+    // Keys issued since keyLookup existed are found by one indexed lookup; older keys by a scan.
+    const byLookup = await IntegrationModel.findOne({ keyLookup: integrationKeyLookup(apiKey), active: true })
+      .select("+keyHash +keySalt");
+    const integrations = byLookup
+      ? [byLookup]
+      : await IntegrationModel.find({ active: true, keyLookup: { $exists: false } })
+          .select("+keyHash +keySalt")
+          .limit(25);
 
     for (const integration of integrations) {
       if (await verifyIntegrationApiKey(apiKey, integration.keyHash, integration.keySalt)) {

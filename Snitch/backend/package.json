@@ -6,7 +6,8 @@
   "scripts": {
     "test": "vitest run",
     "dev": "npx nodemon server.js",
-    "integration:key": "node src/scripts/integration-key.js"
+    "integration:key": "node src/scripts/integration-key.js",
+    "integration:app": "node src/scripts/oauth-app.js"
   },
   "keywords": [],
   "author": "",

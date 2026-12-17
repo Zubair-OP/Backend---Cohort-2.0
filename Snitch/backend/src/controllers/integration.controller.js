@@ -145,6 +145,12 @@ async function uploadProductImages(files) {
   return uploaded.map((image) => ({ url: image.url, fileId: image.fileId }));
 }
 
+/** The connected app disconnects itself: its key is deleted and stops working. */
+export async function disconnectIntegration(req, res) {
+  await IntegrationModel.deleteOne({ _id: req.integration._id });
+  return response(res, 200, "Disconnected", { id: req.integration._id });
+}
+
 export async function integrationHealth(req, res) {
   return response(res, 200, "Connection successful", {
     storeName: config.STORE_NAME,

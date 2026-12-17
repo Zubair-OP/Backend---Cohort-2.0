@@ -17,7 +17,7 @@ function App() {
     () => '/',
   );
 
-  const hideChatRoutes = ['/login', '/register', '/checkout'];
+  const hideChatRoutes = ['/login', '/register', '/checkout', '/integrations/authorize'];
   const shouldShowChat = !hideChatRoutes.includes(pathname);
 
   useEffect(() => {
