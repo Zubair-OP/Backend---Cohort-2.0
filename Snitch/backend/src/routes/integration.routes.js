@@ -2,6 +2,7 @@ import { Router } from "express";
 import multer from "multer";
 import {
   createIntegrationProduct,
+  deleteIntegrationProduct,
   getIntegrationProduct,
   getIntegrationStatus,
   integrationHealth,
@@ -40,6 +41,7 @@ router.get("/health", integrationHealth);
 router.post("/products", uploadImages, createIntegrationProduct);
 router.patch("/products/:id", uploadImages, updateIntegrationProduct);
 router.get("/products/:id", getIntegrationProduct);
+router.delete("/products/:id", deleteIntegrationProduct);
 router.get("/products", listIntegrationProducts);
 
 const adminRouter = Router();

@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import ProductModel from "../models/product.model.js";
 import IntegrationRequestModel from "../models/integrationRequest.model.js";
 import IntegrationModel from "../models/integration.model.js";
-import { uploadImage } from "../services/storage.services.js";
+import { uploadImage, deleteImage } from "../services/storage.services.js";
 import { config } from "../config/config.js";
 
 const CATEGORIES = ["shirts", "pants", "caps", "hoodies", "shoes", "Kameez Shalwar"];
@@ -254,11 +254,19 @@ export async function updateIntegrationProduct(req, res) {
         currency: String(req.body.priceCurrency ?? req.body.price?.currency ?? product.price.currency).toUpperCase(),
       };
     }
+    let removedImages = [];
     if (req.files?.length) {
-      product.images.push(...await uploadProductImages(req.files));
+      const uploaded = await uploadProductImages(req.files);
+      if (req.body.replaceImages === "true") {
+        removedImages = product.images.map((image) => image.fileId).filter(Boolean);
+        product.images = uploaded;
+      } else {
+        product.images.push(...uploaded);
+      }
     }
 
     await product.save();
+    await Promise.all(removedImages.map(deleteImage));
     return response(res, 200, "Product updated successfully", productData(product));
   } catch (error) {
     if (error?.code === 11000) return response(res, 409, "A product with this SKU already exists", undefined, []);
@@ -266,6 +274,17 @@ export async function updateIntegrationProduct(req, res) {
     console.error("Integration product update failed:", error.message);
     return response(res, 500, "Product could not be updated", undefined, []);
   }
+}
+
+export async function deleteIntegrationProduct(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) return response(res, 400, "Invalid product id", undefined, []);
+  const product = await ProductModel.findOneAndDelete({
+    _id: req.params.id,
+    sellerId: req.integration.ownerId,
+  });
+  if (!product) return response(res, 404, "Product not found", undefined, []);
+  await Promise.all(product.images.map((image) => deleteImage(image.fileId)));
+  return response(res, 200, "Product deleted successfully", { id: product._id });
 }
 
 export async function getIntegrationProduct(req, res) {

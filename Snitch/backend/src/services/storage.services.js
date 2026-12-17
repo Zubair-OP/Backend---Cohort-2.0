@@ -21,3 +21,12 @@ export function uploadImage(fileInput, folder="snitch") {
     folder,
   });
 }
+
+export async function deleteImage(fileId) {
+  if (!fileId) return;
+  try {
+    await client.deleteFile(fileId);
+  } catch (error) {
+    console.error('Image delete failed:', error.message);
+  }
+}
