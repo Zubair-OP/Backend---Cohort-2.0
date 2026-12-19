@@ -30,12 +30,15 @@ const ChevronLeft = () => (
 const Cart = () => {
     const navigate = useNavigate();
     const user = useSelector((state) => state.auth.user);
+    const authLoading = useSelector((state) => state.auth.loading);
     const { items, totalPrice, handleGetCart, handleIncrementItem, handleDecrementItem } = useCart();
     const [loading, setLoading] = useState(true);
     const [updatingItem, setUpdatingItem] = useState(null);
     const [checkingOut, setCheckingOut] = useState(false);
 
     useEffect(() => {
+        // Wait for the session check on a fresh page load before deciding the buyer is logged out.
+        if (authLoading) return;
         if (!user) {
             navigate('/login');
             return;
@@ -52,7 +55,7 @@ const Cart = () => {
         };
 
         loadCart();
-    }, []);
+    }, [authLoading, user]);
 
     const handleIncrement = async (productId, variantId) => {
         const key = buildCartKey(productId, variantId);
@@ -154,7 +157,7 @@ const Cart = () => {
                                 const variantId = item.variant?._id || item.variant || null;
                                 const key = buildCartKey(productId, variantId);
                                 const isUpdating = updatingItem === key;
-                                const image = item.product?.images?.[0]?.url;
+                                const image = item.variant?.images?.[0]?.url || item.product?.images?.[0]?.url;
                                 const title = item.product?.title;
                                 const subtotal = (item.price?.amount || 0) * item.quantity;
                                 const variantAttributes = item.variant?.attributes
@@ -188,7 +191,7 @@ const Cart = () => {
                                                         </h3>
                                                         {variantAttributes.length > 0 ? (
                                                             <p className="mt-1 text-xs text-text-secondary">
-                                                                {variantAttributes.map(([name, value]) => `${name}: ${value}`).join(' | ')}
+                                                                {variantAttributes.map(([name, value]) => `${name.charAt(0).toUpperCase()}${name.slice(1)}: ${value.charAt(0).toUpperCase()}${value.slice(1)}`).join(' · ')}
                                                             </p>
                                                         ) : null}
                                                     </div>

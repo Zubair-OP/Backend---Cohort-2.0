@@ -16,6 +16,7 @@ const model = new ChatGroq({
 const MAX_HISTORY = 15;
 const SESSION_TTL_MS = 30 * 60 * 1000;
 const MAX_CONTEXT_PRODUCTS = 5;
+const MAX_SESSIONS = 5000;
 
 /* ------------------------------------------------------------------ */
 /*  In-memory session memory                                           */
@@ -31,6 +32,10 @@ export function getSessionHistory(sessionId) {
 export function appendMessage(sessionId, role, content) {
   let session = sessions.get(sessionId);
   if (!session) {
+    // Bound memory: drop the oldest session once the cap is reached.
+    if (sessions.size >= MAX_SESSIONS) {
+      sessions.delete(sessions.keys().next().value);
+    }
     session = { messages: [], lastActive: Date.now() };
     sessions.set(sessionId, session);
   }

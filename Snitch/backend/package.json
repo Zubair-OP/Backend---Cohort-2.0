@@ -14,7 +14,6 @@
   "license": "ISC",
   "type": "module",
   "dependencies": {
-    "@imagekit/nodejs": "^7.5.0",
     "@langchain/core": "^1.1.48",
     "@langchain/groq": "^1.2.1",
     "bcryptjs": "^3.0.3",
@@ -24,7 +23,6 @@
     "express": "^5.2.1",
     "express-rate-limit": "^8.6.2",
     "express-validator": "^7.3.2",
-    "groq-sdk": "^1.2.0",
     "helmet": "^8.2.0",
     "imagekit": "^6.0.0",
     "ioredis": "^5.10.1",

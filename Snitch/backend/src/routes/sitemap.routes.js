@@ -16,7 +16,7 @@ function escapeXml(str) {
 
 router.get('/sitemap.xml', async (_req, res) => {
   try {
-    const products = await ProductModel.find({}).select('_id updatedAt').lean();
+    const products = await ProductModel.find({ $or: [{ status: 'published' }, { status: { $exists: false } }] }).select('_id updatedAt').lean();
 
     const staticPages = [
       { loc: SITE_URL + '/', changefreq: 'daily', priority: '1.0' },

@@ -73,7 +73,8 @@ export const Login = async (req, res) => {
     const { email, password } = req.body;
 
     const user = await usermodel.findOne({ email });
-    if (!user) {
+    // Google-only accounts have no password, so they cannot sign in this way.
+    if (!user || !user.password) {
       return res.status(400).json({ message: "Invalid credentials" });
     }
 
@@ -92,13 +93,17 @@ export const Login = async (req, res) => {
 export const googleCallBack = async (req, res) => {
   try {
     const { id, displayName, emails } = req.user;
-    const email = emails[0].value;
+    const primaryEmail = emails?.[0];
+    if (!primaryEmail?.value || primaryEmail.verified === false) {
+      return res.redirect(`${config.FRONTEND_URL}/login?error=google`);
+    }
+    const email = primaryEmail.value.toLowerCase();
 
     let user = await usermodel.findOne({ email });
 
     if (!user) {
       user = await usermodel.create({
-        fullname: displayName,
+        fullname: displayName || email.split("@")[0],
         email,
         googleId: id,
       });
@@ -138,7 +143,7 @@ export const logout = async (req, res) => {
 
 export const getme = async (req, res) => {
   try {
-    const user = await usermodel.findById(req.user.id);
+    const user = req.user;
 
     return res.status(200).json({
       message: "User retrieved successfully",

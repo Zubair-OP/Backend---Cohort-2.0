@@ -34,16 +34,16 @@ const ConnectedApps = () => {
   };
 
   return (
-    <section className="rounded-4xl border border-border-light bg-white px-7 py-7 md:px-9">
+    <section className="rounded-3xl border border-border-light bg-white px-5 py-6 md:px-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-[10px] font-semibold uppercase tracking-[0.3em] text-accent">Integrations</p>
-          <h2 className="mt-1.5 font-serif text-2xl font-medium">Connected apps</h2>
+          <h2 className="mt-1.5 text-sm font-semibold">Connected apps</h2>
           <p className="mt-1 text-sm text-text-secondary">Apps you allowed to manage your products. Connect new ones from inside the app.</p>
         </div>
       </div>
 
-      <div className="mt-6 divide-y divide-border-light rounded-3xl border border-border-light">
+      <div className="mt-5 divide-y divide-border-light rounded-2xl border border-border-light">
         {items === null ? (
           <p className="px-5 py-5 text-sm text-text-muted">Loading…</p>
         ) : items.length === 0 ? (

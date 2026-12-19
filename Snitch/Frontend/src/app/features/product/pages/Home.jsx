@@ -252,7 +252,7 @@ const Home = () => {
             sizes="100vw"
             alt="Featured collection"
             className="absolute inset-0 h-full w-full object-cover object-top"
-            fetchpriority="high"
+            fetchPriority="high"
             decoding="async"
             width="1600"
             height="900"

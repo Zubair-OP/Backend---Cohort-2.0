@@ -15,6 +15,7 @@ import { handleWebhook } from './controllers/payment.controller.js';
 import chatRoutes from './routes/chat.routes.js';
 import sitemapRoutes from './routes/sitemap.routes.js';
 import helmet from 'helmet';
+import multer from 'multer';
 import { fileURLToPath } from 'url';
 import { generalLimiter } from './middleware/rateLimit.js';
 import integrationRoutes, { integrationAdminRoutes } from './routes/integration.routes.js';
@@ -31,23 +32,30 @@ const staticDir = fs.existsSync(path.resolve(__dirname, '../public'))
 
 const allowedOrigins = new Set([
     config.FRONTEND_URL,
-    'http://localhost:5173',
-    'http://127.0.0.1:5173',
+    ...(config.NODE_ENV === 'production' ? [] : ['http://localhost:5173', 'http://127.0.0.1:5173']),
 ]);
 
-app.use(cors({
-    origin: (origin, callback) => {
-        if (!origin || allowedOrigins.has(origin)) {
-            return callback(null, true);
-        }
+// CORS only guards the API. Requests from the site's own address are always allowed, so
+// the app keeps working when it is opened on another host name (e.g. the onrender.com URL
+// and a custom domain), and the static files are never blocked.
+const corsForApi = cors((req, callback) => {
+    const origin = req.get('origin');
+    const ownOrigin = `${req.protocol}://${req.get('host')}`;
+    if (!origin || origin === ownOrigin || allowedOrigins.has(origin)) {
+        return callback(null, {
+            origin: true,
+            methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
+            credentials: true,
+            allowedHeaders: ["Content-Type", "Authorization", "Idempotency-Key"],
+            maxAge: 86400,
+        });
+    }
 
-        return callback(new Error('Origin is not allowed by CORS'));
-    },
-    methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
-    credentials: true,
-    allowedHeaders: ["Content-Type", "Authorization", "Idempotency-Key"],
-    maxAge: 86400,
-}));
+    const corsError = new Error('Origin is not allowed by CORS');
+    corsError.status = 403;
+    return callback(corsError);
+});
+app.use('/api', corsForApi);
 
 app.use(morgan('combined'));
 app.use(helmet({
@@ -76,10 +84,6 @@ app.use(express.json({ limit: '100kb' }));
 app.use(express.urlencoded({ extended: true, limit: '100kb' }));
 app.use(cookieParser());
 app.use(passport.initialize());
-app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads'), {
-    maxAge: '1d',
-    etag: true,
-}));
 passport.use(new GoogleStrategy({
     clientID: config.GOOGLE_CLIENT_ID,
     clientSecret: config.GOOGLE_CLIENT_SECRET,
@@ -121,6 +125,15 @@ app.get('{*splat}', (req, res) => {
 });
 
 app.use((err, _req, res, _next) => {
+    if (err instanceof multer.MulterError) {
+        return res.status(400).json({ message: err.message });
+    }
+    if (err?.status === 403) {
+        return res.status(403).json({ message: 'Forbidden' });
+    }
+    if (err?.type === 'entity.parse.failed' || err?.type === 'entity.too.large') {
+        return res.status(err.status || 400).json({ message: 'Invalid request body' });
+    }
     console.error('Unhandled error:', err.message);
     res.status(500).json({ message: 'Internal server error' });
 });

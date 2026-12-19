@@ -7,7 +7,7 @@ const Register = lazy(() => import('./features/auth/pages/register'));
 const Login = lazy(() => import('./features/auth/pages/Login'));
 const Dashboard = lazy(() => import('./features/product/pages/Dashboard'));
 const CreateProduct = lazy(() => import('./features/product/pages/CreateProduct'));
-const ProductDetails = lazy(() => import('./features/product/pages/ProductDetails'));
+const ProductDetails = lazy(() => import('./features/product/pages/ProductDetail'));
 const SellerproductDetails = lazy(() => import('./features/product/pages/SellerproductDetails'));
 const Cart = lazy(() => import('./features/cart/pages/Cart'));
 const Checkout = lazy(() => import('./features/payment/pages/Checkout'));

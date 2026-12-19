@@ -1,9 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useSelector, useDispatch } from 'react-redux';
+import { useSelector } from 'react-redux';
 import { loadStripe } from '@stripe/stripe-js';
-import { clearCart } from '../../cart/state/cart.slice';
-import { clearCart as clearCartApi } from '../../cart/service/cart.api';
 import {
     Elements,
     PaymentElement,
@@ -45,10 +43,9 @@ const LockIcon = () => (
 );
 
 const CheckoutForm = ({ paymentId, cartTotal }) => {
+    const navigate = useNavigate();
     const stripe = useStripe();
     const elements = useElements();
-    const navigate = useNavigate();
-    const dispatch = useDispatch();
     const userEmail = useSelector((state) => state.auth.user?.email);
     const [paying, setPaying] = React.useState(false);
     const [errorMessage, setErrorMessage] = React.useState(null);
@@ -82,6 +79,9 @@ const CheckoutForm = ({ paymentId, cartTotal }) => {
 
         const { error, paymentIntent } = await stripe.confirmPayment({
             elements,
+            confirmParams: {
+                return_url: `${window.location.origin}/payment-success?paymentId=${paymentId}`,
+            },
             redirect: 'if_required',
         });
 
@@ -89,20 +89,19 @@ const CheckoutForm = ({ paymentId, cartTotal }) => {
             setErrorMessage(error.message);
             submittingRef.current = false;
             setPaying(false);
-        } else if (paymentIntent?.status === 'succeeded') {
-            try {
-                await clearCartApi();
-            } catch (clearError) {
-                console.warn('[checkout] Failed to clear cart after payment:', clearError);
-            } finally {
-                dispatch(clearCart());
-                navigate('/payment-success', { state: { paymentId, amount: cartTotal } });
-            }
-        } else {
-            setErrorMessage('Payment could not be completed. Please try again.');
-            submittingRef.current = false;
-            setPaying(false);
+            return;
         }
+
+        if (paymentIntent?.status === 'succeeded' || paymentIntent?.status === 'processing') {
+            // The success page confirms the order with the server; the server removes
+            // the paid items from the cart.
+            navigate(`/payment-success?paymentId=${paymentId}`, { replace: true });
+            return;
+        }
+
+        setErrorMessage('Payment could not be completed. Please try again.');
+        submittingRef.current = false;
+        setPaying(false);
     };
 
     return (
@@ -150,8 +149,20 @@ const Checkout = () => {
     const paymentId = useSelector((state) => state.payment.paymentId);
     const loading = useSelector((state) => state.payment.loading);
     const error = useSelector((state) => state.payment.error);
-    const cartTotal = useSelector((state) => state.cart.totalPrice);
+    const amount = useSelector((state) => state.payment.amount);
+    const cartTotalFromCart = useSelector((state) => state.cart.totalPrice);
+    const cartTotal = amount ?? cartTotalFromCart;
     const stripePromiseValue = getStripePromise();
+    const [slow, setSlow] = React.useState(false);
+
+    useEffect(() => {
+        if (!loading) {
+            setSlow(false);
+            return undefined;
+        }
+        const timer = setTimeout(() => setSlow(true), 6000);
+        return () => clearTimeout(timer);
+    }, [loading]);
 
     useEffect(() => {
         if (hasCreatedIntent.current) return;
@@ -199,18 +210,31 @@ const Checkout = () => {
                         <div className="h-10 animate-pulse rounded-full bg-warm-gray" />
                         <div className="h-10 animate-pulse rounded-full bg-warm-gray" />
                         <div className="h-10 animate-pulse rounded-full bg-warm-gray/50" />
+                        {slow ? (
+                            <p className="pt-2 text-center text-xs text-text-muted">
+                                Waking up the payment server, this can take up to a minute…
+                            </p>
+                        ) : null}
                     </div>
                 ) : null}
 
                 {error && !loading ? (
                     <div className="rounded-4xl border border-border-light bg-white p-6 text-center">
                         <p className="text-sm text-red-500">{error}</p>
-                        <button
-                            onClick={() => navigate('/cart')}
-                            className="btn-magnetic mt-4 rounded-full bg-bg-dark px-5 py-2.5 text-xs font-medium uppercase tracking-wider text-white hover:bg-black"
-                        >
-                            Return to cart
-                        </button>
+                        <div className="mt-4 flex justify-center gap-2">
+                            <button
+                                onClick={() => handleCreatePaymentIntent().catch(() => {})}
+                                className="btn-magnetic rounded-full bg-bg-dark px-5 py-2.5 text-xs font-medium uppercase tracking-wider text-white hover:bg-black"
+                            >
+                                Try again
+                            </button>
+                            <button
+                                onClick={() => navigate('/cart')}
+                                className="rounded-full border border-border-light px-5 py-2.5 text-xs font-medium uppercase tracking-wider text-text-secondary hover:border-bg-dark hover:text-black"
+                            >
+                                Return to cart
+                            </button>
+                        </div>
                     </div>
                 ) : null}
 

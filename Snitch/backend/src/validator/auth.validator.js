@@ -11,18 +11,21 @@ function validateRequest(req, res, next) {
 
 export const registerValidator = [
   body("fullname")
+    .isString()
+    .trim()
     .notEmpty()
     .withMessage("Full name is required")
-    .isLength({ min: 3 })
-    .withMessage("Full name must be at least 3 characters long"),
+    .isLength({ min: 3, max: 80 })
+    .withMessage("Full name must be between 3 and 80 characters long"),
   body("email")
     .trim()
     .isEmail()
     .withMessage("Valid email is required")
     .normalizeEmail(),
   body("password")
-    .isLength({ min: 6 })
-    .withMessage("Password must be at least 6 characters long"),
+    .isString()
+    .isLength({ min: 6, max: 128 })
+    .withMessage("Password must be between 6 and 128 characters long"),
   body("contact")
     .trim()
     .notEmpty()
@@ -36,9 +39,14 @@ export const registerValidator = [
 ];
 
 export const loginValidator = [
-  body("email").isEmail().withMessage("Valid email is required"),
+  body("email")
+    .trim()
+    .isEmail()
+    .withMessage("Valid email is required")
+    .normalizeEmail(),
   body("password")
-    .isLength({ min: 6 })
+    .isString()
+    .isLength({ min: 6, max: 128 })
     .withMessage("Password must be at least 6 characters long"),
 
   validateRequest,

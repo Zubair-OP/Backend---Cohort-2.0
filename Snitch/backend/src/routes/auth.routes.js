@@ -21,13 +21,11 @@ router.get(
 		passport.authenticate("google", {
 			callbackURL: getGoogleCallbackURL(req),
 			scope: ["profile", "email"],
-			prompt: "consent",
-			accessType: "offline",
-			includeGrantedScopes: true,
+			session: false,
 		})(req, res, next);
 	}
 );
-router.get("/google/callback", passport.authenticate("google", { session: false }),
+router.get("/google/callback", authLimiter, passport.authenticate("google", { session: false, failureRedirect: "/login?error=google" }),
 	googleCallBack
 );
 router.post("/login", authLimiter, loginValidator, Login);

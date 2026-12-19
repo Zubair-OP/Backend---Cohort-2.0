@@ -23,6 +23,13 @@ const paymentSchema = new mongoose.Schema(
       type: priceSchema,
       required: true,
     },
+    // Which server-side check marked the order paid: the signed Stripe webhook, or the
+    // server asking Stripe for the PaymentIntent. The browser can never mark it paid.
+    confirmedBy: {
+      type: String,
+      enum: ["webhook", "stripe_api"],
+    },
+    confirmedAt: Date,
     orderItems: [
       {
         productId: {

@@ -19,14 +19,6 @@ export const authLimiter = rateLimit({
   message: { message: 'Too many authentication attempts, please try again later.' },
 });
 
-export const passwordResetLimiter = rateLimit({
-  windowMs: ONE_HOUR,
-  max: 5,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { message: 'Too many password reset attempts, please try again later.' },
-});
-
 export const chatLimiter = rateLimit({
   windowMs: ONE_MINUTE,
   max: 15,

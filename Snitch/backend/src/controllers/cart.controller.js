@@ -1,295 +1,148 @@
 import cartModel from "../models/cart.model.js";
 import productModel from "../models/product.model.js";
-import { stockOfVariant } from "../Dao/productCart.dao.js";
+import { MAX_QUANTITY } from "../validator/cart.validator.js";
 
+const PUBLISHED = { $or: [{ status: "published" }, { status: { $exists: false } }] };
 
-export const addToCart = async(req,res) => {
-    try {
-        const {productId,variantId} = req.params;
-        const {quantity = 1} = req.body;
+const sameId = (a, b) => (a ? a.toString() : null) === (b ? b.toString() : null);
 
-       const productExist = await productModel.findOne({
-        _id: productId,
-        "variants._id": variantId,
-        $or: [{ status: "published" }, { status: { $exists: false } }],
-       });
-       if (!productExist) {
-           return res.status(404).json({ message: "Product not found",success: false });
-       }
+/** Matches a cart line by product and variant; a line without a variant is the product itself. */
+const isLine = (item, productId, variantId) =>
+    sameId(item.product, productId) && sameId(item.variant, variantId || null);
 
-       const isStockAvailable = await stockOfVariant(productId,variantId);
-       if(isStockAvailable < quantity){
-        return res.status(400).json({ message: "Stock is not available",success: false });
-       }
-
-       // Find the correct price for the variant or fallback to product price
-       const variant = productExist.variants.find(v => v._id.toString() === variantId);
-       const price = variant.price || productExist.price;
-
-       let cart = await cartModel.findOne({user: req.user._id});
-
-       if(!cart){
-        // Case 1: Cart doesn't exist for user -> create a new cart
-        cart = await cartModel.create({
-            user: req.user._id,
-            items: [{
-                product: productId,
-                variant: variantId,
-                quantity,
-                price
-            }]
-        });
-        return res.status(201).json({ message: "Product added to cart successfully", cart });
-       }
-
-       // Cart exists. Check if product & variant are already in it.
-       const itemIndex = cart.items.findIndex(
-           (item) => item.product.toString() === productId && item.variant.toString() === variantId
-       );
-
-       if (itemIndex > -1) {
-           // Case 2: Item exists in cart -> update the quantity (using your $inc approach)
-           cart = await cartModel.findOneAndUpdate(
-               { user: req.user._id, "items.product": productId, "items.variant": variantId },
-               { $inc: { "items.$.quantity": quantity } },
-               { new: true, runValidators: true }
-           );
-       } else {
-           // Case 3: Item doesn't exist in cart -> push new item
-           cart = await cartModel.findOneAndUpdate(
-               { user: req.user._id },
-               { 
-                   $push: { 
-                       items: { product: productId, variant: variantId, quantity, price } 
-                   } 
-               },
-               { new: true, runValidators: true }
-           );
-       }
-
-       return res.status(200).json({ message: "Cart updated successfully", cart });
-    } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: "Internal server error" });
-    }
+/** Stock for the product or one of its variants. `Infinity` when the seller does not track it. */
+function availableStock(product, variant) {
+    if (variant) return Number.isFinite(variant.stock) ? variant.stock : 0;
+    return Number.isFinite(product.stock) ? product.stock : Infinity;
 }
 
-export const getCart = async (req, res) => {
-    try {
-        const cart = await cartModel.findOne({ user: req.user._id }).populate('items.product', 'title images price');
+/** Variant attributes and images are added so the cart can show which option was picked. */
+function serializeCart(cart) {
+    if (!cart) return { cart: null, totalPrice: 0 };
 
-        const totalPrice = cart
-            ? cart.items.reduce((sum, item) => sum + (item.price?.amount || 0) * item.quantity, 0)
-            : 0;
+    const items = cart.items
+        .filter((item) => item.product)
+        .map((item) => {
+            const plain = item.toObject();
+            const variant = item.variant
+                ? item.product.variants?.find((v) => sameId(v._id, item.variant))
+                : null;
+            const { variants: _variants, ...product } = plain.product;
 
-        return res.status(200).json({ message: "Cart fetched successfully", success: true, cart, totalPrice });
-    } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: "Internal server error", success: false });
-    }
+            return {
+                ...plain,
+                product,
+                variant: variant
+                    ? {
+                        _id: variant._id,
+                        attributes: variant.attributes ? Object.fromEntries(variant.attributes) : {},
+                        images: variant.images,
+                        stock: variant.stock,
+                    }
+                    : null,
+            };
+        });
+
+    const totalPrice = items.reduce((sum, item) => sum + (item.price?.amount || 0) * item.quantity, 0);
+    return { cart: { _id: cart._id, user: cart.user, items }, totalPrice };
 }
 
-export const incrementCartItem = async (req, res) => {
-    try {
-        const { productId, variantId } = req.params;
+async function loadCart(userId) {
+    return cartModel.findOne({ user: userId }).populate("items.product", "title images price variants");
+}
 
-        // Cart exist karti hai?
-        const cart = await cartModel.findOne({ user: req.user._id });
-        if (!cart) {
-            return res.status(404).json({ message: "Cart not found", success: false });
-        }
+async function sendCart(res, userId, message, status = 200) {
+    const { cart, totalPrice } = serializeCart(await loadCart(userId));
+    return res.status(status).json({ message, success: true, cart, totalPrice });
+}
 
-        // Item cart mein hai?
-        const item = cart.items.find(
-            (i) => i.product.toString() === productId && i.variant.toString() === variantId
-        );
-        if (!item) {
-            return res.status(404).json({ message: "Item not found in cart", success: false });
-        }
+async function addItem(req, res) {
+    const { productId, variantId } = req.params;
+    const quantity = req.body.quantity ?? 1;
 
-        // Stock check karo (current + 1 chahiye)
-        const stock = await stockOfVariant(productId, variantId);
-        if (item.quantity + 1 > stock) {
-            return res.status(400).json({ message: "Stock limit reached", success: false });
-        }
-
-        // Atomic $inc se +1
-        const updatedCart = await cartModel.findOneAndUpdate(
-            { user: req.user._id, "items.product": productId, "items.variant": variantId },
-            { $inc: { "items.$.quantity": 1 } },
-            { new: true }
-        );
-
-        return res.status(200).json({ message: "Quantity incremented", success: true, cart: updatedCart });
-    } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: "Internal server error", success: false });
+    const product = await productModel.findOne({ _id: productId, ...PUBLISHED });
+    if (!product) {
+        return res.status(404).json({ message: "Product not found", success: false });
     }
-};
 
-export const addToCartNoVariant = async (req, res) => {
-    try {
-        const { productId } = req.params;
-        const { quantity = 1 } = req.body;
+    const variant = variantId ? product.variants.id(variantId) : null;
+    if (variantId && !variant) {
+        return res.status(404).json({ message: "Variant not found", success: false });
+    }
 
-        const product = await productModel.findOne({
-            _id: productId,
-            $or: [{ status: "published" }, { status: { $exists: false } }],
-        });
-        if (!product) {
+    const cart = (await cartModel.findOne({ user: req.user._id })) || new cartModel({ user: req.user._id, items: [] });
+    const line = cart.items.find((item) => isLine(item, productId, variantId));
+    const nextQuantity = (line?.quantity || 0) + quantity;
+
+    if (nextQuantity > availableStock(product, variant)) {
+        return res.status(400).json({ message: "Stock is not available", success: false });
+    }
+    if (nextQuantity > MAX_QUANTITY) {
+        return res.status(400).json({ message: `You can add up to ${MAX_QUANTITY} of one item`, success: false });
+    }
+
+    // The price is always taken from the product on the server, never from the request.
+    const price = variant?.price?.amount != null ? variant.price : product.price;
+
+    if (line) {
+        line.quantity = nextQuantity;
+        line.price = price;
+    } else {
+        cart.items.push({ product: productId, variant: variant?._id, quantity, price });
+    }
+
+    await cart.save();
+    return sendCart(res, req.user._id, "Cart updated successfully", line ? 200 : 201);
+}
+
+async function changeQuantity(req, res, delta) {
+    const { productId, variantId } = req.params;
+
+    const cart = await cartModel.findOne({ user: req.user._id });
+    const line = cart?.items.find((item) => isLine(item, productId, variantId));
+    if (!line) {
+        return res.status(404).json({ message: "Item not found in cart", success: false });
+    }
+
+    if (delta > 0) {
+        const product = await productModel.findById(productId);
+        const variant = variantId ? product?.variants.id(variantId) : null;
+        if (!product || (variantId && !variant)) {
             return res.status(404).json({ message: "Product not found", success: false });
         }
-
-        const price = product.price;
-        let cart = await cartModel.findOne({ user: req.user._id });
-
-        if (!cart) {
-            cart = await cartModel.create({
-                user: req.user._id,
-                items: [{ product: productId, quantity, price }],
-            });
-            return res.status(201).json({ message: "Product added to cart successfully", cart });
+        if (line.quantity + delta > Math.min(availableStock(product, variant), MAX_QUANTITY)) {
+            return res.status(400).json({ message: "Stock limit reached", success: false });
         }
-
-        const itemIndex = cart.items.findIndex(
-            (item) => item.product.toString() === productId && !item.variant
-        );
-
-        if (itemIndex > -1) {
-            cart = await cartModel.findOneAndUpdate(
-                { user: req.user._id, "items.product": productId, "items.variant": { $exists: false } },
-                { $inc: { "items.$.quantity": quantity } },
-                { new: true }
-            );
-        } else {
-            cart = await cartModel.findOneAndUpdate(
-                { user: req.user._id },
-                { $push: { items: { product: productId, quantity, price } } },
-                { new: true }
-            );
-        }
-
-        return res.status(200).json({ message: "Cart updated successfully", cart });
-    } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: "Internal server error" });
     }
-};
 
-export const incrementCartItemNoVariant = async (req, res) => {
+    line.quantity += delta;
+    if (line.quantity <= 0) {
+        cart.items.pull(line._id);
+    }
+
+    await cart.save();
+    return sendCart(res, req.user._id, delta > 0 ? "Quantity incremented" : "Quantity decremented");
+}
+
+const handle = (fn) => async (req, res) => {
     try {
-        const { productId } = req.params;
-
-        const cart = await cartModel.findOne({ user: req.user._id });
-        if (!cart) return res.status(404).json({ message: "Cart not found", success: false });
-
-        const item = cart.items.find(
-            (i) => i.product.toString() === productId && !i.variant
-        );
-        if (!item) return res.status(404).json({ message: "Item not found in cart", success: false });
-
-        const updatedCart = await cartModel.findOneAndUpdate(
-            { user: req.user._id, "items.product": productId, "items.variant": { $exists: false } },
-            { $inc: { "items.$.quantity": 1 } },
-            { new: true }
-        );
-
-        return res.status(200).json({ message: "Quantity incremented", success: true, cart: updatedCart });
+        return await fn(req, res);
     } catch (error) {
-        console.log(error);
+        console.error("cart request failed:", error.message);
         return res.status(500).json({ message: "Internal server error", success: false });
     }
 };
 
-export const decrementCartItemNoVariant = async (req, res) => {
-    try {
-        const { productId } = req.params;
+export const addToCart = handle(addItem);
+export const addToCartNoVariant = handle(addItem);
+export const incrementCartItem = handle((req, res) => changeQuantity(req, res, 1));
+export const incrementCartItemNoVariant = incrementCartItem;
+export const decrementCartItem = handle((req, res) => changeQuantity(req, res, -1));
+export const decrementCartItemNoVariant = decrementCartItem;
 
-        const cart = await cartModel.findOne({ user: req.user._id });
-        if (!cart) return res.status(404).json({ message: "Cart not found", success: false });
+export const getCart = handle((req, res) => sendCart(res, req.user._id, "Cart fetched successfully"));
 
-        const itemIndex = cart.items.findIndex(
-            (i) => i.product.toString() === productId && !i.variant
-        );
-        if (itemIndex === -1) return res.status(404).json({ message: "Item not found in cart", success: false });
-
-        const currentQty = cart.items[itemIndex].quantity;
-
-        if (currentQty <= 1) {
-            const updatedCart = await cartModel.findOneAndUpdate(
-                { user: req.user._id },
-                { $pull: { items: { product: productId, variant: { $exists: false } } } },
-                { new: true }
-            );
-            return res.status(200).json({ message: "Item removed from cart", success: true, cart: updatedCart });
-        }
-
-        const updatedCart = await cartModel.findOneAndUpdate(
-            { user: req.user._id, "items.product": productId, "items.variant": { $exists: false } },
-            { $inc: { "items.$.quantity": -1 } },
-            { new: true }
-        );
-
-        return res.status(200).json({ message: "Quantity decremented", success: true, cart: updatedCart });
-    } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: "Internal server error", success: false });
-    }
-};
-
-export const clearCart = async (req, res) => {
-    try {
-        await cartModel.findOneAndUpdate(
-            { user: req.user._id },
-            { $set: { items: [] } }
-        );
-        return res.status(200).json({ message: "Cart cleared successfully", success: true });
-    } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: "Internal server error", success: false });
-    }
-};
-
-export const decrementCartItem = async (req, res) => {
-    try {
-        const { productId, variantId } = req.params;
-
-        // Cart exist karti hai?
-        const cart = await cartModel.findOne({ user: req.user._id });
-        if (!cart) {
-            return res.status(404).json({ message: "Cart not found", success: false });
-        }
-
-        // Item cart mein hai?
-        const itemIndex = cart.items.findIndex(
-            (i) => i.product.toString() === productId && i.variant.toString() === variantId
-        );
-        if (itemIndex === -1) {
-            return res.status(404).json({ message: "Item not found in cart", success: false });
-        }
-
-        const currentQty = cart.items[itemIndex].quantity;
-
-        if (currentQty <= 1) {
-            // Quantity 1 se kam ho to item remove kar do
-            const updatedCart = await cartModel.findOneAndUpdate(
-                { user: req.user._id },
-                { $pull: { items: { product: productId, variant: variantId } } },
-                { new: true }
-            );
-            return res.status(200).json({ message: "Item removed from cart", success: true, cart: updatedCart });
-        }
-
-        // Atomic $inc se -1
-        const updatedCart = await cartModel.findOneAndUpdate(
-            { user: req.user._id, "items.product": productId, "items.variant": variantId },
-            { $inc: { "items.$.quantity": -1 } },
-            { new: true }
-        );
-
-        return res.status(200).json({ message: "Quantity decremented", success: true, cart: updatedCart });
-    } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: "Internal server error", success: false });
-    }
-};
+export const clearCart = handle(async (req, res) => {
+    await cartModel.findOneAndUpdate({ user: req.user._id }, { $set: { items: [] } });
+    return res.status(200).json({ message: "Cart cleared successfully", success: true });
+});

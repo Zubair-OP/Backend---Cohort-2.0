@@ -1,4 +1,4 @@
-import { body, validationResult } from "express-validator";
+import { body, param, validationResult } from "express-validator";
 
 function validateRequest(req, res, next) {
   const errors = validationResult(req);
@@ -34,5 +34,11 @@ export const productValidator = [
     .isIn(["shirts", "pants", "caps", "hoodies", "shoes", "Kameez Shalwar"])
     .withMessage("Invalid product category"),
 
+  validateRequest,
+];
+
+export const variantParamsValidator = [
+  param("productId").isMongoId().withMessage("Invalid product id"),
+  param("variantId").optional().isMongoId().withMessage("Invalid variant id"),
   validateRequest,
 ];

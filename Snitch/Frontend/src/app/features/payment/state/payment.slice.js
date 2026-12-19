@@ -1,13 +1,16 @@
 import { createSlice } from '@reduxjs/toolkit';
 
+const initialState = {
+    clientSecret: null,
+    paymentId: null,
+    amount: null,
+    loading: false,
+    error: null,
+};
+
 const paymentSlice = createSlice({
     name: 'payment',
-    initialState: {
-        clientSecret: null,
-        paymentId: null,
-        loading: false,
-        error: null,
-    },
+    initialState,
     reducers: {
         setClientSecret: (state, action) => {
             state.clientSecret = action.payload;
@@ -15,20 +18,18 @@ const paymentSlice = createSlice({
         setPaymentId: (state, action) => {
             state.paymentId = action.payload;
         },
+        setAmount: (state, action) => {
+            state.amount = action.payload;
+        },
         setLoading: (state, action) => {
             state.loading = action.payload;
         },
         setError: (state, action) => {
             state.error = action.payload;
         },
-        resetPayment: (state) => {
-            state.clientSecret = null;
-            state.paymentId = null;
-            state.loading = false;
-            state.error = null;
-        },
+        resetPayment: () => initialState,
     },
 });
 
-export const { setClientSecret, setPaymentId, setLoading, setError, resetPayment } = paymentSlice.actions;
+export const { setClientSecret, setPaymentId, setAmount, setLoading, setError, resetPayment } = paymentSlice.actions;
 export default paymentSlice.reducer;

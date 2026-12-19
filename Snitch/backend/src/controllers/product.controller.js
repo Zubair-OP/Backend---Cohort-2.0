@@ -5,6 +5,36 @@ import mongoose from "mongoose";
 const PRODUCT_CATEGORIES = ["shirts", "pants", "caps", "hoodies", "shoes", "Kameez Shalwar"];
 const MAX_SEARCH_LENGTH = 100;
 
+/** Parses the stock/price fields of a variant form. Returns { error } when a value is invalid. */
+function parseVariantFields(body) {
+  const fields = {};
+  if (body.stock !== undefined && body.stock !== "") {
+    const stock = Number(body.stock);
+    if (!Number.isInteger(stock) || stock < 0 || stock > 100000) return { error: "Stock must be a whole number of 0 or more" };
+    fields.stock = stock;
+  }
+  if (body.priceAmount !== undefined && body.priceAmount !== "") {
+    const amount = Number(body.priceAmount);
+    if (!Number.isFinite(amount) || amount <= 0) return { error: "Price must be greater than zero" };
+    fields.priceAmount = amount;
+  }
+  if (body.attributes !== undefined) {
+    let attributes;
+    try {
+      attributes = typeof body.attributes === "string" ? JSON.parse(body.attributes || "{}") : body.attributes;
+    } catch {
+      return { error: "Invalid attributes JSON" };
+    }
+    if (!attributes || typeof attributes !== "object" || Array.isArray(attributes)) return { error: "Invalid attributes" };
+    const entries = Object.entries(attributes)
+      .map(([key, value]) => [String(key).trim().slice(0, 40), String(value ?? "").trim().slice(0, 60)])
+      .filter(([key, value]) => key && value);
+    if (entries.length > 10) return { error: "A variant can have at most 10 attributes" };
+    fields.attributes = Object.fromEntries(entries);
+  }
+  return { fields };
+}
+
 function escapeRegex(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -186,6 +216,11 @@ export async function addProductVariant(req, res) {
       return res.status(404).json({ message: "Product not found", success: false });
     }
 
+    const { fields, error } = parseVariantFields(req.body);
+    if (error) {
+      return res.status(400).json({ message: error, success: false });
+    }
+
     const files = req.files || [];
     const images = [];
 
@@ -196,21 +231,14 @@ export async function addProductVariant(req, res) {
       uploaded.forEach((img) => images.push({ url: img.url }));
     }
 
-    let attributes = {};
-    try {
-      attributes = JSON.parse(req.body.attributes || "{}");
-    } catch {
-      return res.status(400).json({ message: "Invalid attributes JSON" });
-    }
-
     product.variants.push({
       images,
       price: {
-        amount: Number(req.body.priceAmount) || product.price.amount,
-        currency: req.body.priceCurrency || product.price.currency,
+        amount: fields.priceAmount ?? product.price.amount,
+        currency: product.price.currency,
       },
-      stock: Number(req.body.stock) || 0,
-      attributes,
+      stock: fields.stock ?? 0,
+      attributes: fields.attributes || {},
     });
 
     await product.save();
@@ -240,20 +268,19 @@ export async function updateProductVariant(req, res) {
       return res.status(404).json({ message: "Variant not found", success: false });
     }
 
-    if (req.body.stock !== undefined) variant.stock = Number(req.body.stock);
-    if (req.body.priceAmount) {
+    const { fields, error } = parseVariantFields(req.body);
+    if (error) {
+      return res.status(400).json({ message: error, success: false });
+    }
+
+    if (fields.stock !== undefined) variant.stock = fields.stock;
+    if (fields.priceAmount !== undefined) {
       variant.price = {
-        amount: Number(req.body.priceAmount),
-        currency: req.body.priceCurrency || variant.price?.currency || product.price.currency,
+        amount: fields.priceAmount,
+        currency: variant.price?.currency || product.price.currency,
       };
     }
-    if (req.body.attributes) {
-      try {
-        variant.attributes = JSON.parse(req.body.attributes);
-      } catch {
-        return res.status(400).json({ message: "Invalid attributes JSON" });
-      }
-    }
+    if (fields.attributes) variant.attributes = fields.attributes;
 
     await product.save();
 

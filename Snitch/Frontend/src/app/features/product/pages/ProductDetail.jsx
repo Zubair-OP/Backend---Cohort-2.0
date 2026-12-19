@@ -26,33 +26,87 @@ function CartIcon({ className = 'h-5 w-5' }) {
   );
 }
 
-function getAttributeGroups(variants) {
-  const groups = {};
-  variants.forEach((v) => {
-    if (!v.attributes) return;
-    Object.entries(v.attributes).forEach(([key, value]) => {
-      if (!groups[key]) groups[key] = [];
-      if (!groups[key].includes(value)) groups[key].push(value);
+const VISUAL_KEY = /^(colou?r|rang|shade|finish)$/i;
+const BASE_VALUE = 'original';
+
+const norm = (value) => String(value ?? '').trim().toLowerCase();
+const pretty = (value) => {
+  const text = String(value ?? '').trim();
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+};
+
+/**
+ * Turns the product and its variants into the options a buyer can pick.
+ * Attribute values are compared case-insensitively ("Black" and "black " are one value).
+ * When the variants differ by a single attribute (e.g. only color), the product itself is
+ * kept as the "Original" choice, because its own photos show a version that can be bought.
+ */
+function buildOptions(product) {
+  const variants = product?.variants || [];
+  if (!variants.length) return { options: [], keys: [], visualKey: null };
+
+  const keyLabels = new Map();
+  variants.forEach((variant) => {
+    Object.keys(variant.attributes || {}).forEach((key) => {
+      const k = norm(key);
+      if (k && !keyLabels.has(k)) keyLabels.set(k, pretty(key));
     });
   });
-  return groups;
-}
+  const keys = [...keyLabels.keys()];
 
-function findMatchingVariant(variants, selectedAttrs, attrKeys) {
-  if (!attrKeys.length || !attrKeys.every((k) => selectedAttrs[k])) return null;
-  return variants.find((v) =>
-    attrKeys.every((k) => v.attributes?.[k] === selectedAttrs[k])
-  ) ?? null;
-}
-
-function isValueAvailable(variants, attrKey, value, selectedAttrs) {
-  return variants.some((v) => {
-    if (v.attributes?.[attrKey] !== value) return false;
-    return Object.entries(selectedAttrs).every(
-      ([k, sel]) => k === attrKey || !sel || v.attributes?.[k] === sel
-    );
+  const options = variants.map((variant, index) => {
+    const attrs = {};
+    Object.entries(variant.attributes || {}).forEach(([key, value]) => {
+      if (norm(value)) attrs[norm(key)] = norm(value);
+    });
+    const labels = {};
+    Object.entries(variant.attributes || {}).forEach(([key, value]) => {
+      if (norm(value)) labels[norm(key)] = pretty(value);
+    });
+    return {
+      id: variant._id,
+      attrs: keys.length ? attrs : { option: String(index + 1) },
+      labels: keys.length ? labels : { option: `Option ${index + 1}` },
+      images: variant.images?.length ? variant.images : product.images || [],
+      price: variant.price?.amount != null ? variant.price : product.price,
+      stock: Number.isFinite(variant.stock) ? variant.stock : 0,
+    };
   });
+
+  const optionKeys = keys.length ? keys : ['option'];
+  if (!keys.length) keyLabels.set('option', 'Option');
+
+  const visualKey =
+    optionKeys.find((k) => VISUAL_KEY.test(k)) || (optionKeys.length === 1 ? optionKeys[0] : null);
+
+  if (optionKeys.length === 1 && product.images?.length) {
+    const key = optionKeys[0];
+    options.unshift({
+      id: null,
+      attrs: { [key]: BASE_VALUE },
+      labels: { [key]: 'Original' },
+      images: product.images,
+      price: product.price,
+      stock: Number.isFinite(product.stock) ? product.stock : Infinity,
+    });
+  }
+
+  const groups = optionKeys.map((key) => {
+    const values = [];
+    options.forEach((option) => {
+      const value = option.attrs[key];
+      if (value && !values.some((v) => v.value === value)) {
+        values.push({ value, label: option.labels[key] || pretty(value), image: option.images?.[0]?.url });
+      }
+    });
+    return { key, label: keyLabels.get(key) || pretty(key), values };
+  });
+
+  return { options, keys: optionKeys, groups, visualKey };
 }
+
+const matches = (option, selection, exceptKey) =>
+  Object.entries(selection).every(([k, v]) => k === exceptKey || !v || option.attrs[k] === v);
 
 const ProductDetail = () => {
   const { id } = useParams();
@@ -82,86 +136,94 @@ const ProductDetail = () => {
     }
   };
   const [product, setProduct] = useState(null);
-  const [selectedImage, setSelectedImage] = useState('');
-  const [selectedAttributes, setSelectedAttributes] = useState({});
-  const [selectedNoAttrIdx, setSelectedNoAttrIdx] = useState(-1);
+  const [selection, setSelection] = useState({});
+  const [imageIndex, setImageIndex] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [addingToCart, setAddingToCart] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
     const fetchProduct = async () => {
       try {
         setLoading(true);
         setError('');
+        setSelection({});
+        setImageIndex(0);
         const productData = await handleGetProductById(id);
-        setProduct(productData);
-        setSelectedImage(productData?.images?.[0]?.url || '');
+        if (!cancelled) setProduct(productData);
       } catch (fetchError) {
-        setError(fetchError?.response?.data?.message || 'Unable to load product details.');
+        if (!cancelled) setError(fetchError?.response?.data?.message || 'Unable to load product details.');
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
     if (id) fetchProduct();
+    return () => {
+      cancelled = true;
+    };
   }, [id]);
 
-  const variants = product?.variants || [];
+  const { options, keys, groups = [], visualKey } = useMemo(() => buildOptions(product), [product]);
+  const hasVariants = options.length > 0;
 
-  const attributeGroups = useMemo(() => getAttributeGroups(variants), [variants]);
-  const attrKeys = useMemo(() => Object.keys(attributeGroups), [attributeGroups]);
-  const hasVariants = variants.length > 0;
-  const hasAttributes = attrKeys.length > 0;
+  // Pick what is already decided: the "Original" choice, or any attribute with only one value.
+  useEffect(() => {
+    if (!hasVariants) return;
+    const initial = {};
+    groups.forEach((group) => {
+      if (group.values.length === 1) initial[group.key] = group.values[0].value;
+    });
+    if (options[0]?.id === null && visualKey) initial[visualKey] = BASE_VALUE;
+    setSelection(initial);
+  }, [options]);
 
-  const selectedVariant = useMemo(
-    () => findMatchingVariant(variants, selectedAttributes, attrKeys),
-    [variants, selectedAttributes, attrKeys]
-  );
+  const missingKeys = keys.filter((key) => !selection[key]);
+  const activeOption = hasVariants && !missingKeys.length
+    ? options.find((option) => keys.every((key) => option.attrs[key] === selection[key])) ?? null
+    : null;
+  const comboUnavailable = hasVariants && !missingKeys.length && !activeOption;
 
-  const noAttrVariants = hasVariants && !hasAttributes ? variants : [];
-  const activeNoAttrVariant = noAttrVariants[selectedNoAttrIdx] ?? null;
-  const activeVariant = selectedVariant || activeNoAttrVariant;
-
+  // Photos follow the chosen option, or the chosen color while a size is still open.
   const displayImages = useMemo(() => {
-    if (activeVariant?.images?.length) return activeVariant.images;
+    if (activeOption?.images?.length) return activeOption.images;
+    const visualValue = visualKey && selection[visualKey];
+    const byColor = visualValue && options.find((option) => option.attrs[visualKey] === visualValue);
+    if (byColor?.images?.length) return byColor.images;
     return product?.images || [];
-  }, [activeVariant, product]);
+  }, [activeOption, options, selection, visualKey, product]);
 
-  const displayPrice =
-    activeVariant?.price?.amount != null ? activeVariant.price : product?.price;
+  useEffect(() => {
+    setImageIndex(0);
+  }, [displayImages]);
+
+  const displayPrice = activeOption?.price || product?.price;
+  const stock = activeOption ? activeOption.stock : null;
+  const isOutOfStock = stock !== null && stock <= 0;
+  const needsSelection = hasVariants && (!activeOption || comboUnavailable);
 
   const recommendedProducts = useMemo(() => {
     if (!allProducts) return [];
     return allProducts.filter((p) => p._id !== id).slice(0, 4);
   }, [allProducts, id]);
 
-  const allAttrsSelected = hasAttributes && attrKeys.every((k) => selectedAttributes[k]);
-  const variantNotFound = hasAttributes && allAttrsSelected && !selectedVariant;
-  const isOutOfStock = activeVariant != null && activeVariant.stock === 0;
-  const needsSelection =
-    (hasAttributes && !allAttrsSelected) ||
-    (noAttrVariants.length > 0 && activeNoAttrVariant == null) ||
-    variantNotFound;
-  const selectedSummary = hasAttributes
-    ? attrKeys
-        .map((key) => selectedAttributes[key])
-        .filter(Boolean)
-        .join(' / ')
-    : activeNoAttrVariant
-    ? `Option ${selectedNoAttrIdx + 1}`
-    : '';
+  function handleSelect(key, value) {
+    setSelection((prev) => {
+      const next = { ...prev, [key]: value };
+      // Clear choices that do not exist together with the new one (e.g. a size not made in that color).
+      Object.keys(next).forEach((k) => {
+        if (k !== key && next[k] && !options.some((option) => option.attrs[key] === value && option.attrs[k] === next[k])) {
+          next[k] = '';
+        }
+      });
+      return next;
+    });
+  }
 
-  useEffect(() => {
-    if (displayImages.length) {
-      setSelectedImage(displayImages[0].url);
-    }
-  }, [displayImages]);
-
-  function handleAttributeSelect(key, value) {
-    setSelectedAttributes((prev) => ({
-      ...prev,
-      [key]: prev[key] === value ? '' : value,
-    }));
+  function valueState(key, value) {
+    const compatible = options.filter((option) => option.attrs[key] === value && matches(option, selection, key));
+    if (!compatible.length) return 'unavailable';
+    return compatible.some((option) => option.stock > 0) ? 'available' : 'soldout';
   }
 
   async function handleAddToCart() {
@@ -170,10 +232,10 @@ const ProductDetail = () => {
       navigate('/login');
       return false;
     }
-    if (hasVariants && (!activeVariant || needsSelection)) return false;
+    if (needsSelection || isOutOfStock) return false;
     try {
       setAddingToCart(true);
-      await handleAddItem(product._id, activeVariant?._id);
+      await handleAddItem(product._id, activeOption?.id || undefined);
       toast.success('Added to cart! Click to view.', {
         onClick: () => navigate('/cart'),
         autoClose: 3000,
@@ -244,9 +306,21 @@ const ProductDetail = () => {
     );
   }
 
-  const mainImage = selectedImage || displayImages[0]?.url || '';
+  const safeIndex = Math.min(imageIndex, Math.max(displayImages.length - 1, 0));
+  const mainImage = displayImages[safeIndex]?.url || '';
   const amount = displayPrice?.amount;
   const currency = displayPrice?.currency || 'PKR';
+  const showImage = (step) =>
+    setImageIndex((current) => (current + step + displayImages.length) % displayImages.length);
+  const ctaLabel = addingToCart
+    ? 'Adding...'
+    : isOutOfStock
+    ? 'Out of Stock'
+    : comboUnavailable
+    ? 'Not available'
+    : needsSelection
+    ? `Select ${groups.filter((g) => missingKeys.includes(g.key)).map((g) => g.label.toLowerCase()).join(' & ')}`
+    : 'Add to Cart';
 
   return (
     <div className="min-h-screen bg-cream text-text-primary">
@@ -355,65 +429,78 @@ const ProductDetail = () => {
         </div>
 
         <div className="grid gap-8 lg:grid-cols-[1.05fr_0.95fr] lg:gap-12">
-          <section className="space-y-4">
-            <ScrollReveal>
-              <div className="double-bezel">
-                <div className="double-bezel-inner overflow-hidden max-h-[74vh] flex items-center justify-center">
-                  <div className="aspect-[4/3] w-full overflow-hidden bg-cream">
-                    {mainImage ? (
-                      <img
-                        src={mainImage}
-                        alt={product?.title || 'Product image'}
-                        className="h-full w-full object-cover transition-all duration-700 ease-premium"
-                        decoding="async"
-                        fetchpriority="high"
-                      />
-                    ) : (
-                      <div className="flex h-full items-center justify-center text-sm text-text-muted">
-                        No image available
-                      </div>
-                    )}
-                  </div>
+          <section className="space-y-3 lg:sticky lg:top-24 lg:self-start">
+            <div className="double-bezel">
+              <div className="double-bezel-inner group relative overflow-hidden bg-cream">
+                <div className="aspect-[4/5] w-full overflow-hidden sm:aspect-[4/3] lg:aspect-[4/5] lg:max-h-[78vh]">
+                  {mainImage ? (
+                    <img
+                      key={mainImage}
+                      src={mainImage}
+                      alt={`${product?.title || 'Product'}${activeOption && visualKey ? ` in ${activeOption.labels[visualKey]}` : ''}`}
+                      className="pd-fade h-full w-full object-cover"
+                      decoding="async"
+                      fetchPriority="high"
+                    />
+                  ) : (
+                    <div className="flex h-full items-center justify-center text-sm text-text-muted">
+                      No image available
+                    </div>
+                  )}
                 </div>
+
+                {displayImages.length > 1 ? (
+                  <>
+                    <button
+                      type="button"
+                      aria-label="Previous image"
+                      onClick={() => showImage(-1)}
+                      className="absolute left-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/85 text-black shadow-sm backdrop-blur transition hover:bg-white md:opacity-0 md:group-hover:opacity-100"
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4"><path d="m15 18-6-6 6-6" /></svg>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Next image"
+                      onClick={() => showImage(1)}
+                      className="absolute right-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/85 text-black shadow-sm backdrop-blur transition hover:bg-white md:opacity-0 md:group-hover:opacity-100"
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4"><path d="m9 18 6-6-6-6" /></svg>
+                    </button>
+                    <span className="absolute bottom-3 right-3 rounded-full bg-black/60 px-2.5 py-1 text-[10px] font-medium text-white">
+                      {safeIndex + 1} / {displayImages.length}
+                    </span>
+                  </>
+                ) : null}
+
+                {activeOption && visualKey ? (
+                  <span className="absolute left-3 top-3 rounded-full bg-white/90 px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-black shadow-sm">
+                    {activeOption.labels[visualKey]}
+                  </span>
+                ) : null}
               </div>
-            </ScrollReveal>
+            </div>
 
             {displayImages.length > 1 ? (
-              <ScrollReveal delay={1}>
-                <div className="grid grid-cols-5 gap-2 md:grid-cols-6">
-                  {displayImages.slice(0, 6).map((image, index) => {
-                    const isActive = image?.url === mainImage;
-                    return (
-                      <button
-                        key={image?.url || index}
-                        type="button"
-                        onClick={() => setSelectedImage(image?.url || '')}
-                        className={`double-bezel transition-all duration-600 ease-premium ${
-                          isActive
-                            ? '!border-accent ring-2 ring-accent/20'
-                            : 'hover:!border-text-secondary'
-                        }`}
-                      >
-                        <div className="double-bezel-inner aspect-square overflow-hidden bg-cream">
-                          {image?.url ? (
-                            <img
-                              src={image.url}
-                              alt={`${product?.title || 'Product'} preview ${index + 1}`}
-                              className="h-full w-full object-cover"
-                              loading="lazy"
-                              decoding="async"
-                            />
-                          ) : (
-                            <div className="flex h-full items-center justify-center text-xs text-text-muted">
-                              Image
-                            </div>
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </ScrollReveal>
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                {displayImages.map((image, index) => {
+                  const isActive = index === safeIndex;
+                  return (
+                    <button
+                      key={`${image?.url}-${index}`}
+                      type="button"
+                      aria-label={`Show image ${index + 1}`}
+                      aria-current={isActive}
+                      onClick={() => setImageIndex(index)}
+                      className={`h-16 w-16 shrink-0 overflow-hidden rounded-xl border-2 bg-cream transition-all duration-300 md:h-20 md:w-20 ${
+                        isActive ? 'border-bg-dark' : 'border-transparent opacity-70 hover:opacity-100'
+                      }`}
+                    >
+                      <img src={image.url} alt="" className="h-full w-full object-cover" loading="lazy" decoding="async" />
+                    </button>
+                  );
+                })}
+              </div>
             ) : null}
           </section>
 
@@ -428,8 +515,8 @@ const ProductDetail = () => {
                   <p className="text-lg font-semibold text-text-primary">
                     {formatCurrency(amount, currency)}
                   </p>
-                  {activeVariant?.price?.amount != null &&
-                    product?.price?.amount !== activeVariant.price.amount && (
+                  {activeOption?.price?.amount != null &&
+                    product?.price?.amount > activeOption.price.amount && (
                       <p className="text-sm text-text-muted line-through">
                         {formatCurrency(product.price.amount, product.price.currency)}
                       </p>
@@ -439,140 +526,114 @@ const ProductDetail = () => {
             </ScrollReveal>
 
             {hasVariants && (
-              <ScrollReveal delay={1}>
-                <div className="space-y-5 border-b border-border-light pb-5">
-                  {hasAttributes &&
-                    attrKeys.map((key) => (
-                      <div key={key}>
-                        <div className="mb-2.5 flex items-center justify-between">
-                          <p className="text-xs font-semibold uppercase tracking-wider text-text-secondary">{key}</p>
-                          {selectedAttributes[key] && (
-                            <p className="text-xs text-accent font-medium">{selectedAttributes[key]}</p>
-                          )}
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          {attributeGroups[key].map((value) => {
-                            const isSelected = selectedAttributes[key] === value;
-                            const available = isValueAvailable(
-                              variants,
-                              key,
-                              value,
-                              selectedAttributes
-                            );
+              <div className="space-y-5 border-b border-border-light pb-5">
+                {groups.map((group) => {
+                  const isVisual = group.key === visualKey;
+                  const chosen = group.values.find((v) => v.value === selection[group.key]);
+                  return (
+                    <div key={group.key}>
+                      <p className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-text-secondary">
+                        {group.label}
+                        {chosen ? <span className="normal-case tracking-normal text-text-primary">: {chosen.label}</span> : null}
+                      </p>
+                      <div className="flex flex-wrap gap-2.5" role="radiogroup" aria-label={group.label}>
+                        {group.values.map(({ value, label, image }) => {
+                          const isSelected = selection[group.key] === value;
+                          const state = valueState(group.key, value);
+                          const dim = state !== 'available';
+                          if (isVisual) {
                             return (
                               <button
                                 key={value}
                                 type="button"
-                                onClick={() => handleAttributeSelect(key, value)}
-                                disabled={!available}
-                                className={`btn-magnetic rounded-full border px-4 py-2 text-xs font-medium transition-all duration-600 ease-premium ${
-                                  isSelected
-                                    ? 'border-bg-dark bg-bg-dark text-white'
-                                    : available
-                                    ? 'border-border-light bg-white text-text-primary hover:border-bg-dark'
-                                    : 'cursor-not-allowed border-border-light bg-warm-gray text-text-muted line-through'
+                                role="radio"
+                                aria-checked={isSelected}
+                                title={state === 'soldout' ? `${label} (sold out)` : label}
+                                onClick={() => handleSelect(group.key, value)}
+                                className={`group/sw flex w-[72px] flex-col items-center gap-1.5 rounded-2xl border-2 p-1 transition-all duration-300 ${
+                                  isSelected ? 'border-bg-dark' : 'border-transparent hover:border-border-light'
                                 }`}
                               >
-                                {value}
+                                <span className={`relative block h-16 w-16 overflow-hidden rounded-xl bg-warm-gray ${dim ? 'opacity-45' : ''}`}>
+                                  {image ? <img src={image} alt="" className="h-full w-full object-cover" loading="lazy" /> : null}
+                                  {state === 'soldout' ? (
+                                    <span className="absolute inset-0 flex items-center justify-center">
+                                      <span className="h-px w-[140%] rotate-45 bg-text-primary/70" />
+                                    </span>
+                                  ) : null}
+                                </span>
+                                <span className={`max-w-full truncate text-[11px] font-medium ${isSelected ? 'text-text-primary' : 'text-text-secondary'}`}>
+                                  {label}
+                                </span>
                               </button>
                             );
-                          })}
-                        </div>
-                      </div>
-                    ))}
-
-                  {noAttrVariants.length > 0 && (
-                    <div>
-                      <p className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-text-secondary">Variant</p>
-                      <div className="flex flex-wrap gap-2">
-                        {noAttrVariants.map((v, idx) => {
-                          const isSelected = selectedNoAttrIdx === idx;
+                          }
                           return (
                             <button
-                              key={v._id || idx}
+                              key={value}
                               type="button"
-                              onClick={() =>
-                                setSelectedNoAttrIdx(isSelected ? -1 : idx)
-                              }
-                              className={`btn-magnetic rounded-full border px-4 py-2 text-xs font-medium transition-all duration-600 ease-premium ${
+                              role="radio"
+                              aria-checked={isSelected}
+                              onClick={() => handleSelect(group.key, value)}
+                              className={`min-w-12 rounded-full border px-4 py-2 text-xs font-medium transition-all duration-300 ${
                                 isSelected
                                   ? 'border-bg-dark bg-bg-dark text-white'
+                                  : dim
+                                  ? 'border-dashed border-border-light bg-white text-text-muted line-through'
                                   : 'border-border-light bg-white text-text-primary hover:border-bg-dark'
                               }`}
                             >
-                              Option {idx + 1}
+                              {label}
                             </button>
                           );
                         })}
                       </div>
                     </div>
-                  )}
+                  );
+                })}
 
-                  {variantNotFound && (
-                    <p className="text-xs text-amber-600">This combination is not available.</p>
-                  )}
-
-                  {needsSelection && !variantNotFound && (
-                    <p className="text-xs text-text-muted">
-                      Select your preferred option to continue.
-                    </p>
-                  )}
-
-                  {activeVariant && !variantNotFound && (
-                    <p className={`text-xs font-medium ${isOutOfStock ? 'text-red-500' : 'text-accent'}`}>
-                      {isOutOfStock
-                        ? 'Out of stock'
-                        : `${activeVariant.stock} in stock`}
-                    </p>
-                  )}
-                </div>
-              </ScrollReveal>
+                {comboUnavailable ? (
+                  <p className="text-xs text-amber-600">This combination is not available. Try another option.</p>
+                ) : activeOption ? (
+                  <p className={`flex items-center gap-2 text-xs font-medium ${isOutOfStock ? 'text-red-500' : 'text-accent'}`}>
+                    <span className={`h-1.5 w-1.5 rounded-full ${isOutOfStock ? 'bg-red-500' : 'bg-accent'}`} />
+                    {isOutOfStock
+                      ? 'Out of stock'
+                      : Number.isFinite(stock) && stock <= 5
+                      ? `Only ${stock} left`
+                      : 'In stock'}
+                  </p>
+                ) : null}
+              </div>
             )}
 
-            <ScrollReveal delay={2}>
-              <div className="space-y-5 border-b border-border-light pb-5">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wider text-text-secondary">Description</p>
-                  <p className="mt-2.5 max-w-xl text-sm leading-relaxed text-text-secondary">
-                    {product?.description || 'No description available for this product.'}
-                  </p>
-                </div>
-
-                {selectedSummary && !variantNotFound ? (
-                  <div className="rounded-2xl border border-border-light bg-warm-gray/50 px-4 py-3">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-accent">
-                      Selected
-                    </p>
-                    <p className="mt-1 text-sm font-medium text-text-primary">{selectedSummary}</p>
-                  </div>
-                ) : null}
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <button
-                    type="button"
-                    onClick={handleAddToCart}
-                    disabled={isOutOfStock || needsSelection || addingToCart}
-                    className="btn-magnetic w-full rounded-full bg-bg-dark px-6 py-3 text-xs font-medium uppercase tracking-wider text-white transition-all duration-600 ease-premium hover:bg-black active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {addingToCart
-                      ? 'Adding...'
-                      : isOutOfStock
-                      ? 'Out of Stock'
-                      : needsSelection
-                      ? 'Select Option'
-                      : 'Add to Cart'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleBuyNow}
-                    disabled={isOutOfStock || needsSelection || addingToCart}
-                    className="btn-magnetic w-full rounded-full border border-bg-dark px-6 py-3 text-xs font-medium uppercase tracking-wider text-bg-dark transition-all duration-600 ease-premium hover:bg-bg-dark hover:text-white active:scale-[0.98] disabled:cursor-not-allowed disabled:border-text-muted disabled:text-text-muted disabled:opacity-50"
-                  >
-                    {addingToCart ? 'Adding...' : 'Buy Now'}
-                  </button>
-                </div>
+            <div className="space-y-5 border-b border-border-light pb-5">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={handleAddToCart}
+                  disabled={isOutOfStock || needsSelection || addingToCart}
+                  className="btn-magnetic w-full rounded-full bg-bg-dark px-6 py-3 text-xs font-medium uppercase tracking-wider text-white transition-all duration-600 ease-premium hover:bg-black active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {ctaLabel}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleBuyNow}
+                  disabled={isOutOfStock || needsSelection || addingToCart}
+                  className="btn-magnetic w-full rounded-full border border-bg-dark px-6 py-3 text-xs font-medium uppercase tracking-wider text-bg-dark transition-all duration-600 ease-premium hover:bg-bg-dark hover:text-white active:scale-[0.98] disabled:cursor-not-allowed disabled:border-text-muted disabled:text-text-muted disabled:opacity-50"
+                >
+                  {addingToCart ? 'Adding...' : 'Buy Now'}
+                </button>
               </div>
-            </ScrollReveal>
+
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-text-secondary">Description</p>
+                <p className="mt-2.5 max-w-xl whitespace-pre-line text-sm leading-relaxed text-text-secondary">
+                  {product?.description || 'No description available for this product.'}
+                </p>
+              </div>
+            </div>
 
             <ScrollReveal delay={3}>
               <div className="space-y-3">
