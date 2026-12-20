@@ -115,6 +115,7 @@ const ProductDetail = () => {
   const { handleAddItem, items, handleGetCart } = useCart();
   const { handleLogout } = useAuth();
   const user = useSelector((state) => state.auth.user);
+  const isSeller = user?.role === 'seller';
   const allProducts = useSelector((state) => state.product.products);
   const cartCount = items?.length || 0;
 
@@ -123,10 +124,10 @@ const ProductDetail = () => {
   }, []);
 
   useEffect(() => {
-    if (user) {
+    if (user && !isSeller) {
       handleGetCart().catch(() => {});
     }
-  }, [user]);
+  }, [user, isSeller]);
 
   const handleBack = () => {
     if (window.history.length > 1) {
@@ -388,9 +389,11 @@ const ProductDetail = () => {
                   </div>
                 )}
 
+                {!isSeller ? (
                 <button
                   onClick={() => navigate('/cart')}
                   className="relative text-text-secondary transition-colors duration-600 ease-premium hover:text-black"
+                  aria-label="Open cart"
                 >
                   <CartIcon className="h-[18px] w-[18px]" />
                   {cartCount > 0 && (
@@ -399,6 +402,7 @@ const ProductDetail = () => {
                     </span>
                   )}
                 </button>
+                ) : null}
               </div>
             </div>
           </nav>
@@ -608,6 +612,15 @@ const ProductDetail = () => {
             )}
 
             <div className="space-y-5 border-b border-border-light pb-5">
+              {isSeller ? (
+                <div className="rounded-2xl border border-border-light bg-white/70 px-5 py-4 text-sm text-text-secondary">
+                  You are signed in with a seller account, so buying is turned off. Use a buyer account to shop, or open the{' '}
+                  <button type="button" onClick={() => navigate('/Dashboard')} className="font-medium text-black underline underline-offset-2">
+                    seller console
+                  </button>
+                  .
+                </div>
+              ) : (
               <div className="grid gap-3 sm:grid-cols-2">
                 <button
                   type="button"
@@ -626,6 +639,7 @@ const ProductDetail = () => {
                   {addingToCart ? 'Adding...' : 'Buy Now'}
                 </button>
               </div>
+              )}
 
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wider text-text-secondary">Description</p>

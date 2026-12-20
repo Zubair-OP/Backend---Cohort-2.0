@@ -49,3 +49,16 @@ export const authenticateSeller = async (req, res, next) => {
   req.user = user;
   next();
 };
+
+// Shopping (cart and checkout) is for buyer accounts only; seller accounts manage the store.
+export const authenticateBuyer = async (req, res, next) => {
+  const user = await verifyToken(req, res);
+  if (!user) return;
+
+  if (user.role === "seller") {
+    return res.status(403).json({ message: "Seller accounts cannot place orders. Please use a buyer account to shop." });
+  }
+
+  req.user = user;
+  next();
+};

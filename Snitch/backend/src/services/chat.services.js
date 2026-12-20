@@ -87,6 +87,21 @@ function describeStock(product) {
   return total > 0 ? `In stock (${total} available)` : 'Out of stock';
 }
 
+function describeOptions(product) {
+  const options = {};
+  for (const variant of product.variants || []) {
+    const attributes = variant.attributes instanceof Map
+      ? Object.fromEntries(variant.attributes)
+      : variant.attributes || {};
+    for (const [key, value] of Object.entries(attributes)) {
+      if (!value) continue;
+      (options[key] ??= new Set()).add(String(value));
+    }
+  }
+  const parts = Object.entries(options).map(([key, values]) => `${key}: ${[...values].join(', ')}`);
+  return parts.length ? parts.join('; ') : 'Single option';
+}
+
 export async function findRelevantProducts(query) {
   const keywords = extractKeywords(query);
   if (keywords.length === 0) return [];
@@ -94,9 +109,9 @@ export async function findRelevantProducts(query) {
   const regexes = keywords.map((word) => new RegExp(word, 'i'));
 
   return ProductModel.find({
-    $or: [
-      { title: { $in: regexes } },
-      { description: { $in: regexes } },
+    $and: [
+      { $or: [{ title: { $in: regexes } }, { description: { $in: regexes } }] },
+      { $or: [{ status: 'published' }, { status: { $exists: false } }] },
     ],
   })
     .limit(MAX_CONTEXT_PRODUCTS)
@@ -115,7 +130,7 @@ function formatProductContext(products) {
       const price = amount != null ? `${currency} ${amount}` : 'N/A';
       const description = (p.description || '').slice(0, 200);
       const stock = describeStock(p);
-      return `${i + 1}. ${p.title}\n   Price: ${price}\n   Stock: ${stock}\n   Description: ${description}`;
+      return `${i + 1}. ${p.title}\n   Price: ${price}\n   Stock: ${stock}\n   Options: ${describeOptions(p)}\n   Description: ${description}`;
     })
     .join('\n\n');
 }
@@ -139,6 +154,7 @@ If the user asks about anything outside this scope (politics, coding, general kn
 STYLE:
 - Be concise, warm and helpful — never robotic.
 - Use short paragraphs and bullet lists where it improves clarity (your output is rendered as Markdown).
+- Never use Markdown tables; list products as bullets instead.
 - Never invent products, prices, stock levels or policies. Only state product facts that appear in the context below.
 - If you don't have the information, say so and offer to help another way.
 

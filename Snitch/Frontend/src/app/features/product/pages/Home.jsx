@@ -220,6 +220,7 @@ const Home = () => {
                   </div>
                 )}
 
+                {user?.role !== 'seller' ? (
                 <button
                   onClick={() => navigate('/cart')}
                   className="relative text-text-secondary transition-colors duration-600 ease-premium hover:text-black"
@@ -232,6 +233,7 @@ const Home = () => {
                     </span>
                   ) : null}
                 </button>
+                ) : null}
               </div>
             </div>
           </nav>

@@ -57,11 +57,11 @@ const AppRoutes = createBrowserRouter([
   },
   {
     path: '/cart',
-    element: withSuspense(Cart)
+    element: <Protected role="buyer">{withSuspense(Cart)}</Protected>
   },
   {
     path: '/checkout',
-    element: withSuspense(Checkout)
+    element: <Protected role="buyer">{withSuspense(Checkout)}</Protected>
   },
   {
     path: '/integrations/authorize',
@@ -69,7 +69,7 @@ const AppRoutes = createBrowserRouter([
   },
   {
     path: '/payment-success',
-    element: withSuspense(PaymentSuccess)
+    element: <Protected role="buyer">{withSuspense(PaymentSuccess)}</Protected>
   }
 ]);
 

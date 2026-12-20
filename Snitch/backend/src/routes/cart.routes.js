@@ -1,5 +1,5 @@
 import express from "express";
-import { authenticateUser } from "../middleware/auth.middlleware.js";
+import { authenticateBuyer } from "../middleware/auth.middlleware.js";
 import {
     addToCart,
     addToCartNoVariant,
@@ -15,16 +15,16 @@ import { addToCartValidator, addToCartNoVariantValidator, cartItemParamsValidato
 const router = express.Router();
 
 // With variant
-router.post('/add/:productId/:variantId', authenticateUser, addToCartValidator, addToCart);
-router.patch('/increment/:productId/:variantId', authenticateUser, cartItemParamsValidator, incrementCartItem);
-router.patch('/decrement/:productId/:variantId', authenticateUser, cartItemParamsValidator, decrementCartItem);
+router.post('/add/:productId/:variantId', authenticateBuyer, addToCartValidator, addToCart);
+router.patch('/increment/:productId/:variantId', authenticateBuyer, cartItemParamsValidator, incrementCartItem);
+router.patch('/decrement/:productId/:variantId', authenticateBuyer, cartItemParamsValidator, decrementCartItem);
 
 // Without variant (products with no variants)
-router.post('/add/:productId', authenticateUser, addToCartNoVariantValidator, addToCartNoVariant);
-router.patch('/increment/:productId', authenticateUser, cartItemParamsValidator, incrementCartItemNoVariant);
-router.patch('/decrement/:productId', authenticateUser, cartItemParamsValidator, decrementCartItemNoVariant);
+router.post('/add/:productId', authenticateBuyer, addToCartNoVariantValidator, addToCartNoVariant);
+router.patch('/increment/:productId', authenticateBuyer, cartItemParamsValidator, incrementCartItemNoVariant);
+router.patch('/decrement/:productId', authenticateBuyer, cartItemParamsValidator, decrementCartItemNoVariant);
 
-router.get('/get', authenticateUser, getCart);
-router.delete('/clear', authenticateUser, clearCart);
+router.get('/get', authenticateBuyer, getCart);
+router.delete('/clear', authenticateBuyer, clearCart);
 
 export default router;
